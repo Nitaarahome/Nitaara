@@ -60,7 +60,6 @@ interface FormState {
   craftNotes: string;
   careInstructions: string;
   finishName: string;
-  finishHex: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -78,7 +77,6 @@ const EMPTY_FORM: FormState = {
   craftNotes: '',
   careInstructions: '',
   finishName: 'Natural Finish',
-  finishHex: '#C9C0B1',
 };
 
 function resizeImageToDataUrl(file: File, maxDim = 640): Promise<string> {
@@ -327,7 +325,6 @@ export function AdminPanel({
       craftNotes: product.craftNotes,
       careInstructions: product.careInstructions,
       finishName: product.variants[0]?.name ?? 'Natural Finish',
-      finishHex: product.variants[0]?.swatchHex ?? '#C9C0B1',
     });
     setFormError('');
     setShowInlineNewCat(false);
@@ -366,13 +363,12 @@ export function AdminPanel({
         updatedVariants[0] = {
           ...updatedVariants[0],
           name: form.finishName.trim() || updatedVariants[0].name,
-          swatchHex: form.finishHex || updatedVariants[0].swatchHex,
         };
       } else {
         updatedVariants.push({
           id: `${editingProduct.id}-v1`,
           name: form.finishName.trim() || 'Natural Finish',
-          swatchHex: form.finishHex || '#C9C0B1',
+          swatchHex: '#C9C0B1',
           priceDelta: 0,
         });
       }
@@ -429,7 +425,7 @@ export function AdminPanel({
           {
             id: `${id}-v1`,
             name: form.finishName.trim() || 'Natural Finish',
-            swatchHex: form.finishHex || '#C9C0B1',
+            swatchHex: '#C9C0B1',
             priceDelta: 0,
           },
         ],
@@ -1378,36 +1374,18 @@ export function AdminPanel({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label htmlFor="prod-finish" className="block text-xs font-medium text-[#231E18] mb-1">
-                          Primary Finish Name
-                        </label>
-                        <input
-                          id="prod-finish"
-                          type="text"
-                          value={form.finishName}
-                          onChange={(e) => setForm((prev) => ({ ...prev, finishName: e.target.value }))}
-                          placeholder="Warm Ivory"
-                          className="w-full px-3 py-2 min-h-[38px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
-                        />
-                      </div>
-
-                      <div>
-                        <label htmlFor="prod-swatch" className="block text-xs font-medium text-[#231E18] mb-1">
-                          Finish Swatch Color
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            id="prod-swatch"
-                            type="color"
-                            value={form.finishHex}
-                            onChange={(e) => setForm((prev) => ({ ...prev, finishHex: e.target.value }))}
-                            className="h-9 w-12 bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm cursor-pointer"
-                          />
-                          <span className="text-xs text-[#7C7062] tabular-nums">{form.finishHex}</span>
-                        </div>
-                      </div>
+                    <div>
+                      <label htmlFor="prod-finish" className="block text-xs font-medium text-[#231E18] mb-1">
+                        Primary Finish Name
+                      </label>
+                      <input
+                        id="prod-finish"
+                        type="text"
+                        value={form.finishName}
+                        onChange={(e) => setForm((prev) => ({ ...prev, finishName: e.target.value }))}
+                        placeholder="Warm Ivory"
+                        className="w-full px-3 py-2 min-h-[38px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
+                      />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
