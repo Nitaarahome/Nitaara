@@ -1,0 +1,636 @@
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Minus,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { useEffect, useState } from 'react';
+import {
+  FREE_SHIPPING_THRESHOLD,
+  STANDARD_SHIPPING_FEE,
+  type Product,
+  type UpiSettings,
+} from '../data/catalog';
+import { ProductVisual } from './ProductVisual';
+
+export interface BagItem {
+  key: string;
+  productId: string;
+  variantId: string;
+  variantName: string;
+  name: string;
+  unitPrice: number;
+  quantity: number;
+}
+
+export interface OrderReceipt {
+  orderNumber: string;
+  placedAt: string;
+  customerName: string;
+  email: string;
+  phone: string;
+  address: string;
+  postalCode: string;
+  paymentMethod: 'upi' | 'card';
+  upiRef?: string;
+  currencySymbol?: '₹' | '$';
+  items: BagItem[];
+  subtotal: number;
+  shippingFee: number;
+  total: number;
+}
+
+interface CartDrawerProps {
+  isOpen: boolean;
+  products: Product[];
+  items: BagItem[];
+  lastOrder: OrderReceipt | null;
+  upiSettings: UpiSettings;
+  onClose: () => void;
+  onUpdateQuantity: (key: string, delta: number) => void;
+  onRemoveItem: (key: string) => void;
+  onPlaceOrder: (receipt: OrderReceipt) => void;
+}
+
+type DrawerStep = 'bag' | 'checkout' | 'confirmed';
+
+export function CartDrawer({
+  isOpen,
+  products,
+  items,
+  lastOrder,
+  upiSettings,
+  onClose,
+  onUpdateQuantity,
+  onRemoveItem,
+  onPlaceOrder,
+}: CartDrawerProps) {
+  const [step, setStep] = useState<DrawerStep>('bag');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [postalCode, setPostalCode] = useState('');
+  const [upiRef, setUpiRef] = useState('');
+  const [copiedUpi, setCopiedUpi] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const cur = upiSettings.currencySymbol;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (items.length > 0 && step === 'confirmed') {
+      setStep('bag');
+    }
+  }, [isOpen, items.length, step]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  const qualifiesFreeShipping = subtotal >= FREE_SHIPPING_THRESHOLD || subtotal === 0;
+  const shippingFee = qualifiesFreeShipping ? 0 : STANDARD_SHIPPING_FEE;
+  const total = subtotal + shippingFee;
+  const remainingForFree = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
+  const progressPct = Math.min(100, Math.round((subtotal / FREE_SHIPPING_THRESHOLD) * 100));
+
+  const upiUri = `upi://pay?pa=${encodeURIComponent(upiSettings.upiId)}&pn=${encodeURIComponent(
+    upiSettings.payeeName,
+  )}&am=${total}&cu=INR&tn=${encodeURIComponent('nitaara.com Order')}`;
+
+  const handleCopyUpi = async () => {
+    try {
+      await navigator.clipboard.writeText(upiSettings.upiId);
+      setCopiedUpi(true);
+      window.setTimeout(() => setCopiedUpi(false), 1800);
+    } catch {
+      // Clipboard blocked in restricted context
+    }
+  };
+
+  const handleCheckoutSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fullName.trim() || !email.trim() || !phone.trim() || !address.trim() || !postalCode.trim()) {
+      setFormError('Please complete all delivery and contact fields before placing your order.');
+      return;
+    }
+    if (upiRef.trim().length < 6) {
+      setFormError('Please enter your UPI Transaction / UTR Reference number after completing payment.');
+      return;
+    }
+    setFormError('');
+    const orderNum = `NT-${Math.floor(1000 + Math.random() * 9000)}`;
+    const receipt: OrderReceipt = {
+      orderNumber: orderNum,
+      placedAt: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      customerName: fullName.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+      postalCode: postalCode.trim(),
+      paymentMethod: 'upi',
+      upiRef: upiRef.trim(),
+      currencySymbol: cur,
+      items: [...items],
+      subtotal,
+      shippingFee,
+      total,
+    };
+    onPlaceOrder(receipt);
+    setUpiRef('');
+    setStep('confirmed');
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Shopping bag and UPI checkout"
+      onClick={onClose}
+    >
+      <aside
+        className="w-full max-w-md h-full bg-[#F7F7F5] border-l border-[#E4E4E0] flex flex-col shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Drawer Header */}
+        <div className="px-6 h-16 border-b border-[#E4E4E0] flex items-center justify-between bg-[#F7F7F5]">
+          <div className="flex items-center gap-3">
+            {step === 'checkout' && (
+              <button
+                type="button"
+                onClick={() => setStep('bag')}
+                aria-label="Back to shopping bag"
+                className="p-1.5 -ml-1.5 text-[#52524D] hover:text-[#141413] cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            <h2 className="font-serif text-2xl font-normal text-[#141413]">
+              {step === 'bag' && 'Shopping Bag'}
+              {step === 'checkout' && 'Delivery & UPI Payment'}
+              {step === 'confirmed' && 'Order Confirmed'}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close shopping bag"
+            className="w-10 h-10 flex items-center justify-center text-[#52524D] hover:text-[#141413] rounded-sm cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Step 1: Bag View */}
+        {step === 'bag' && (
+          <>
+            {items.length > 0 && (
+              <div className="px-6 py-3.5 bg-[#EFEFED] border-b border-[#E4E4E0]">
+                <p className="text-xs text-[#141413] tabular-nums">
+                  {qualifiesFreeShipping
+                    ? 'Complimentary insured shipping unlocked for this order.'
+                    : `Add ${cur}${remainingForFree} more for complimentary shipping (${cur}${FREE_SHIPPING_THRESHOLD}+).`}
+                </p>
+                <div className="mt-2 h-1 w-full bg-[#DCDCD6] overflow-hidden rounded-full">
+                  <div
+                    className="h-full bg-[#1E3A2F] transition-all duration-200"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto px-6 py-6">
+              {items.length === 0 ? (
+                <div className="py-12 text-center">
+                  <p className="font-serif text-2xl text-[#141413]">Your bag is empty.</p>
+                  <p className="mt-2 text-sm text-[#52524D]">
+                    Explore carved travertine, alabaster lighting, and stoneware vessels to begin curating your space.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="mt-6 px-5 py-2.5 min-h-[42px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-sm font-medium rounded-sm transition-colors cursor-pointer"
+                  >
+                    Browse Collection
+                  </button>
+
+                  {lastOrder && (
+                    <div className="mt-10 pt-6 border-t border-[#E4E4E0] text-left">
+                      <p className="text-xs font-medium text-[#5C5C57]">Recent Order</p>
+                      <p className="mt-1 text-sm font-medium text-[#141413] tabular-nums">
+                        Order #{lastOrder.orderNumber} Confirmed — Preparing Shipment
+                      </p>
+                      <p className="mt-1 text-xs text-[#52524D] tabular-nums">
+                        {lastOrder.placedAt} · Total {lastOrder.currencySymbol ?? cur}
+                        {lastOrder.total}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setStep('confirmed')}
+                        className="mt-3 text-xs font-medium text-[#1E3A2F] underline underline-offset-4 cursor-pointer"
+                      >
+                        View Order Receipt
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <ul className="divide-y divide-[#E4E4E0]">
+                  {items.map((item) => {
+                    const product = products.find((p) => p.id === item.productId);
+                    return (
+                      <li key={item.key} className="py-5 first:pt-0 flex gap-4">
+                        <div className="w-24 aspect-[4/3] bg-[#EAEAE6] rounded-sm overflow-hidden shrink-0">
+                          {product && (
+                            <ProductVisual product={product} selectedVariantId={item.variantId} />
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0 flex flex-col justify-between">
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="text-sm font-semibold text-[#141413] truncate">
+                                {item.name}
+                              </h3>
+                              <button
+                                type="button"
+                                onClick={() => onRemoveItem(item.key)}
+                                aria-label={`Remove ${item.name}`}
+                                className="p-1 text-[#787872] hover:text-[#141413] cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <p className="text-xs text-[#5C5C57] truncate">{item.variantName}</p>
+                          </div>
+
+                          <div className="mt-3 flex items-center justify-between">
+                            <div className="inline-flex items-center border border-[#DCDCD6] bg-white rounded-sm">
+                              <button
+                                type="button"
+                                onClick={() => onUpdateQuantity(item.key, -1)}
+                                aria-label={`Decrease quantity for ${item.name}`}
+                                className="w-8 h-8 flex items-center justify-center text-[#141413] hover:bg-[#EAEAE6] cursor-pointer"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="w-7 text-center text-xs font-medium tabular-nums">
+                                {item.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onUpdateQuantity(item.key, 1)}
+                                aria-label={`Increase quantity for ${item.name}`}
+                                className="w-8 h-8 flex items-center justify-center text-[#141413] hover:bg-[#EAEAE6] cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+
+                            <span className="text-sm font-medium text-[#141413] tabular-nums">
+                              {cur}
+                              {item.unitPrice * item.quantity}
+                            </span>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            {items.length > 0 && (
+              <div className="p-6 border-t border-[#E4E4E0] bg-white space-y-4">
+                <div className="space-y-1.5 text-sm">
+                  <div className="flex justify-between text-[#52524D]">
+                    <span>Subtotal</span>
+                    <span className="tabular-nums">
+                      {cur}
+                      {subtotal}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#52524D]">
+                    <span>Insured Delivery</span>
+                    <span className="tabular-nums">
+                      {shippingFee === 0 ? 'Complimentary' : `${cur}${shippingFee}`}
+                    </span>
+                  </div>
+                  <div className="pt-2 border-t border-[#EAEAE6] flex justify-between font-semibold text-[#141413]">
+                    <span>Estimated Total</span>
+                    <span className="tabular-nums">
+                      {cur}
+                      {total}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setStep('checkout')}
+                  className="w-full py-3 min-h-[44px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-sm font-medium rounded-sm transition-colors cursor-pointer"
+                >
+                  Proceed to UPI Checkout
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Step 2: Delivery + UPI Payment */}
+        {step === 'checkout' && (
+          <form onSubmit={handleCheckoutSubmit} className="flex-1 flex flex-col overflow-y-auto">
+            <div className="flex-1 px-6 py-6 space-y-5">
+              <div className="p-4 bg-white border border-[#E4E4E0] rounded-sm text-xs space-y-1.5">
+                <div className="flex justify-between text-[#52524D]">
+                  <span>
+                    Items ({items.reduce((acc, i) => acc + i.quantity, 0)})
+                  </span>
+                  <span className="tabular-nums">
+                    {cur}
+                    {subtotal}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#52524D]">
+                  <span>Shipping (Free over {cur}{FREE_SHIPPING_THRESHOLD})</span>
+                  <span className="tabular-nums">
+                    {shippingFee === 0 ? `${cur}0` : `${cur}${shippingFee}`}
+                  </span>
+                </div>
+                <div className="pt-1.5 border-t border-[#EAEAE6] flex justify-between font-semibold text-sm text-[#141413]">
+                  <span>Order Total</span>
+                  <span className="tabular-nums">
+                    {cur}
+                    {total}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-3.5">
+                <h3 className="text-xs font-semibold tracking-wide text-[#5C5C57] uppercase">
+                  Recipient &amp; Delivery Address
+                </h3>
+
+                <div>
+                  <label htmlFor="checkout-name" className="block text-xs font-medium text-[#141413] mb-1">
+                    Full Name
+                  </label>
+                  <input
+                    id="checkout-name"
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Ananya Sharma"
+                    className="w-full px-3 py-2 min-h-[40px] bg-white border border-[#DCDCD6] rounded-sm text-sm focus:outline-none focus:border-[#1E3A2F]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="checkout-email" className="block text-xs font-medium text-[#141413] mb-1">
+                      Email
+                    </label>
+                    <input
+                      id="checkout-email"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full px-3 py-2 min-h-[40px] bg-white border border-[#DCDCD6] rounded-sm text-sm focus:outline-none focus:border-[#1E3A2F]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="checkout-phone" className="block text-xs font-medium text-[#141413] mb-1">
+                      Phone Number
+                    </label>
+                    <input
+                      id="checkout-phone"
+                      type="tel"
+                      required
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+91 98765 43210"
+                      className="w-full px-3 py-2 min-h-[40px] bg-white border border-[#DCDCD6] rounded-sm text-sm focus:outline-none focus:border-[#1E3A2F]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="checkout-address" className="block text-xs font-medium text-[#141413] mb-1">
+                    Street Address &amp; Apartment
+                  </label>
+                  <input
+                    id="checkout-address"
+                    type="text"
+                    required
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="14 Indiranagar 12th Main"
+                    className="w-full px-3 py-2 min-h-[40px] bg-white border border-[#DCDCD6] rounded-sm text-sm focus:outline-none focus:border-[#1E3A2F]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="checkout-postal" className="block text-xs font-medium text-[#141413] mb-1">
+                    City &amp; PIN / Postal Code
+                  </label>
+                  <input
+                    id="checkout-postal"
+                    type="text"
+                    required
+                    value={postalCode}
+                    onChange={(e) => setPostalCode(e.target.value)}
+                    placeholder="Bengaluru, 560038"
+                    className="w-full px-3 py-2 min-h-[40px] bg-white border border-[#DCDCD6] rounded-sm text-sm focus:outline-none focus:border-[#1E3A2F]"
+                  />
+                </div>
+              </div>
+
+              {/* UPI Payment Box */}
+              <div className="space-y-3 pt-2">
+                <h3 className="text-xs font-semibold tracking-wide text-[#5C5C57] uppercase">
+                  Pay via UPI (GPay / PhonePe / Paytm / BHIM)
+                </h3>
+
+                <div className="p-4 bg-white border border-[#DCDCD6] rounded-sm space-y-4">
+                  <div className="flex flex-col items-center text-center">
+                    <div className="p-3 bg-white border border-[#E4E4E0] rounded-sm">
+                      <QRCodeSVG
+                        value={upiUri}
+                        size={148}
+                        bgColor="#FFFFFF"
+                        fgColor="#141413"
+                        level="M"
+                      />
+                    </div>
+                    <p className="mt-2.5 text-xs font-medium text-[#141413] tabular-nums">
+                      Scan QR to pay {cur}
+                      {total} ({upiSettings.payeeName})
+                    </p>
+                  </div>
+
+                  {/* Merchant UPI ID + Copy */}
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#F7F7F5] border border-[#E4E4E0] rounded-sm text-xs">
+                    <span className="font-medium text-[#141413] truncate">
+                      UPI ID: {upiSettings.upiId}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyUpi}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#DCDCD6] hover:border-[#141413] text-[#141413] rounded-sm cursor-pointer shrink-0"
+                    >
+                      {copiedUpi ? (
+                        <>
+                          <Check className="w-3 h-3 text-[#1E3A2F]" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Mobile Deep Link */}
+                  <a
+                    href={upiUri}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[40px] border border-[#1E3A2F] text-[#1E3A2F] hover:bg-[#1E3A2F] hover:text-white text-xs font-medium rounded-sm transition-colors"
+                  >
+                    <span>Open UPI App to Pay {cur}{total}</span>
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
+
+                  {/* UTR / Transaction ID input */}
+                  <div>
+                    <label htmlFor="upi-utr-input" className="block text-xs font-medium text-[#141413] mb-1">
+                      UPI Transaction / UTR Reference ID *
+                    </label>
+                    <input
+                      id="upi-utr-input"
+                      type="text"
+                      required
+                      value={upiRef}
+                      onChange={(e) => setUpiRef(e.target.value)}
+                      placeholder="Enter 12-digit UPI Ref / UTR number"
+                      className="w-full px-3 py-2 min-h-[40px] bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs tabular-nums focus:outline-none focus:border-[#1E3A2F]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {formError && (
+                <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 p-3 rounded-sm">
+                  {formError}
+                </p>
+              )}
+            </div>
+
+            <div className="p-6 border-t border-[#E4E4E0] bg-white">
+              <button
+                type="submit"
+                className="w-full py-3 min-h-[44px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-sm font-medium rounded-sm transition-colors cursor-pointer tabular-nums"
+              >
+                Confirm UPI Order — {cur}
+                {total}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Step 3: Order Confirmed Receipt */}
+        {step === 'confirmed' && lastOrder && (
+          <div className="flex-1 overflow-y-auto px-6 py-8 flex flex-col justify-between">
+            <div className="space-y-6">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="w-6 h-6 text-[#1E3A2F] shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="text-xs font-medium text-[#1E3A2F]">
+                    Order #{lastOrder.orderNumber} Confirmed — Preparing Shipment
+                  </p>
+                  <h3 className="mt-1 font-serif text-2xl text-[#141413]">
+                    Thank you, {lastOrder.customerName}
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#52524D]">
+                    A confirmation receipt has been prepared for {lastOrder.email}. Estimated dispatch from nitaara.com within 48 hours.
+                  </p>
+                </div>
+              </div>
+
+              <div className="border border-[#E4E4E0] bg-white rounded-sm p-5 space-y-4 text-xs">
+                <div className="flex justify-between text-[#5C5C57]">
+                  <span>Delivery Address</span>
+                  <span className="text-right text-[#141413] font-medium max-w-[200px]">
+                    {lastOrder.address}, {lastOrder.postalCode}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#5C5C57]">
+                  <span>Payment Method</span>
+                  <span className="text-[#141413] font-medium">
+                    UPI ({lastOrder.upiRef ? `Ref ${lastOrder.upiRef}` : 'Verified'})
+                  </span>
+                </div>
+
+                <div className="pt-3 border-t border-[#EAEAE6] space-y-2">
+                  {lastOrder.items.map((item) => (
+                    <div key={item.key} className="flex justify-between gap-2 text-[#141413]">
+                      <span className="truncate">
+                        {item.quantity} × {item.name} ({item.variantName})
+                      </span>
+                      <span className="tabular-nums shrink-0">
+                        {lastOrder.currencySymbol ?? cur}
+                        {item.unitPrice * item.quantity}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-3 border-t border-[#EAEAE6] flex justify-between font-semibold text-sm text-[#141413]">
+                  <span>Total Paid</span>
+                  <span className="tabular-nums">
+                    {lastOrder.currencySymbol ?? cur}
+                    {lastOrder.total}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setStep('bag');
+                onClose();
+              }}
+              className="mt-8 w-full py-3 min-h-[44px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-sm font-medium rounded-sm transition-colors cursor-pointer"
+            >
+              Continue Shopping
+            </button>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}

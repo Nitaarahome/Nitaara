@@ -1,0 +1,6 @@
+{
+  "name": "nitaara — Architectural Home Decor & Curated Objects",
+  "description": "Shop nitaara's curated collection of Roman travertine bowls, carved alabaster lighting, matte stoneware ceramics, solid brass accents, and Belgian flax linen textiles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
