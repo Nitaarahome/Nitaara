@@ -1,19 +1,24 @@
+import type { User } from 'firebase/auth';
 import {
+  ArrowUpRight,
   Check,
+  CloudUpload,
   Download,
+  Instagram,
   Lock,
+  LogOut,
   Pencil,
   Plus,
   QrCode,
   RotateCcw,
   Tag,
   Trash2,
-  Unlock,
   Upload,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Product, ProductCategory, UpiSettings } from '../data/catalog';
+import { normalizeInstagramUrl, PRIMARY_OWNER_EMAIL } from '../lib/firebase';
 import { ProductVisual } from './ProductVisual';
 
 interface AdminPanelProps {
@@ -21,19 +26,24 @@ interface AdminPanelProps {
   products: Product[];
   categories: ProductCategory[];
   upiSettings: UpiSettings;
+  authReady: boolean;
+  authUser: User | null;
+  isAdminUser: boolean;
+  hasCloudCatalog: boolean;
+  onSignIn: () => Promise<User>;
+  onSignOut: () => Promise<void>;
+  onPublishToCloud: () => Promise<void>;
   onClose: () => void;
-  onAddProduct: (product: Product) => void;
-  onUpdateProduct: (product: Product) => void;
-  onToggleStock: (productId: string) => void;
-  onDeleteProduct: (productId: string) => void;
-  onAddCategory: (category: string) => void;
-  onDeleteCategory: (category: string) => void;
-  onImportCatalog: (products: Product[]) => void;
-  onResetCatalog: () => void;
-  onSaveUpiSettings: (settings: UpiSettings) => void;
+  onAddProduct: (product: Product) => Promise<void>;
+  onUpdateProduct: (product: Product) => Promise<void>;
+  onToggleStock: (productId: string) => Promise<void>;
+  onDeleteProduct: (productId: string) => Promise<void>;
+  onAddCategory: (category: string) => Promise<void>;
+  onDeleteCategory: (category: string) => Promise<void>;
+  onImportCatalog: (products: Product[]) => Promise<void>;
+  onResetCatalog: () => Promise<void>;
+  onSaveUpiSettings: (settings: UpiSettings) => Promise<void>;
 }
-
-const ADMIN_PIN_KEY = 'nitaara_admin_pin_v1';
 
 interface FormState {
   name: string;
@@ -71,25 +81,34 @@ const EMPTY_FORM: FormState = {
   finishHex: '#C9C0B1',
 };
 
-function resizeImageToDataUrl(file: File, maxDim = 900): Promise<string> {
+function resizeImageToDataUrl(file: File, maxDim = 640): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const width = Math.round(img.width * scale);
-        const height = Math.round(img.height * scale);
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
+        const encode = (dim: number, quality: number) => {
+          const scale = Math.min(1, dim / Math.max(img.width, img.height));
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return null;
+          ctx.drawImage(img, 0, 0, width, height);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+
+        let result = encode(maxDim, 0.72);
+        if (result && result.length > 260000) {
+          result = encode(480, 0.6);
+        }
+        if (!result) {
           reject(new Error('Could not process image'));
           return;
         }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        resolve(result);
       };
       img.onerror = () => reject(new Error('Invalid image file'));
       img.src = String(reader.result);
@@ -104,6 +123,13 @@ export function AdminPanel({
   products,
   categories,
   upiSettings,
+  authReady,
+  authUser,
+  isAdminUser,
+  hasCloudCatalog,
+  onSignIn,
+  onSignOut,
+  onPublishToCloud,
   onClose,
   onAddProduct,
   onUpdateProduct,
@@ -115,20 +141,15 @@ export function AdminPanel({
   onResetCatalog,
   onSaveUpiSettings,
 }: AdminPanelProps) {
-  const [savedPin, setSavedPin] = useState<string>(() => {
-    try {
-      return localStorage.getItem(ADMIN_PIN_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => !savedPin);
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState('');
-  const [showPinSetup, setShowPinSetup] = useState(false);
-  const [newPinInput, setNewPinInput] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [isAuthBusy, setIsAuthBusy] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [cloudError, setCloudError] = useState('');
+
   const [showUpiSetup, setShowUpiSetup] = useState(false);
   const [upiDraft, setUpiDraft] = useState<UpiSettings>(upiSettings);
+  const [instagramDraft, setInstagramDraft] = useState(upiSettings.instagramUrl ?? '');
+  const [instagramError, setInstagramError] = useState('');
 
   const [newCategoryInput, setNewCategoryInput] = useState('');
   const [categoryError, setCategoryError] = useState('');
@@ -149,12 +170,13 @@ export function AdminPanel({
 
   useEffect(() => {
     if (!isOpen) return;
-    setIsUnlocked(!savedPin);
-    setPinInput('');
-    setPinError('');
+    setAuthError('');
+    setCloudError('');
+    setInstagramError('');
     setStatusMessage('');
     setUpiDraft(upiSettings);
-  }, [isOpen, savedPin, upiSettings]);
+    setInstagramDraft(upiSettings.instagramUrl ?? '');
+  }, [isOpen, upiSettings]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -172,40 +194,58 @@ export function AdminPanel({
 
   const flashStatus = (msg: string) => {
     setStatusMessage(msg);
-    window.setTimeout(() => setStatusMessage(''), 2600);
+    window.setTimeout(() => setStatusMessage(''), 2800);
   };
 
-  const handlePinUnlock = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pinInput === savedPin) {
-      setIsUnlocked(true);
-      setPinError('');
-    } else {
-      setPinError('Incorrect passcode. Please try again.');
-    }
-  };
-
-  const handleSavePin = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = newPinInput.trim();
+  const handleGoogleSignIn = async () => {
+    setAuthError('');
+    setIsAuthBusy(true);
     try {
-      if (cleaned) {
-        localStorage.setItem(ADMIN_PIN_KEY, cleaned);
-        setSavedPin(cleaned);
-        flashStatus('Admin passcode enabled.');
+      await onSignIn();
+    } catch (err) {
+      const code = typeof err === 'object' && err && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `Add "${window.location.hostname}" under Firebase Console → Authentication → Settings → Authorized domains to sign in from this domain.`,
+        );
       } else {
-        localStorage.removeItem(ADMIN_PIN_KEY);
-        setSavedPin('');
-        flashStatus('Admin passcode removed.');
+        setAuthError('Google sign-in was cancelled or blocked. Please allow popups and try again.');
       }
-    } catch {
-      // Ignore storage error
+    } finally {
+      setIsAuthBusy(false);
     }
-    setNewPinInput('');
-    setShowPinSetup(false);
   };
 
-  const tryCreateCategory = (rawName: string): string | null => {
+  const handleGoogleSignOut = async () => {
+    setIsAuthBusy(true);
+    try {
+      await onSignOut();
+      setMode('list');
+    } finally {
+      setIsAuthBusy(false);
+    }
+  };
+
+  const runCloudTask = async (task: () => Promise<void>, successMessage?: string) => {
+    setCloudError('');
+    setIsSaving(true);
+    try {
+      await task();
+      if (successMessage) flashStatus(successMessage);
+      return true;
+    } catch (err) {
+      setCloudError(
+        err instanceof Error && err.message
+          ? 'Could not sync changes to Firebase. Please check your connection and permissions.'
+          : 'Could not sync changes to Firebase.',
+      );
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const validateCategoryName = (rawName: string): string | null => {
     const cleaned = rawName.trim().replace(/\s+/g, ' ');
     if (!cleaned) {
       setCategoryError('Please enter a category name.');
@@ -220,16 +260,41 @@ export function AdminPanel({
       return null;
     }
     setCategoryError('');
-    onAddCategory(cleaned);
-    flashStatus(`Added category "${cleaned}".`);
     return cleaned;
   };
 
-  const handleAddCategorySubmit = (e: React.FormEvent) => {
+  const handleAddCategorySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = tryCreateCategory(newCategoryInput);
-    if (created) {
+    const cleaned = validateCategoryName(newCategoryInput);
+    if (!cleaned) return;
+    const ok = await runCloudTask(
+      () => onAddCategory(cleaned),
+      `Added category "${cleaned}" live to storefront.`,
+    );
+    if (ok) {
       setNewCategoryInput('');
+    }
+  };
+
+  const handleSaveInstagramSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = instagramDraft.trim();
+    const normalized = raw ? normalizeInstagramUrl(raw) : '';
+    if (raw && !normalized) {
+      setInstagramError('Please enter a valid Instagram profile link or @handle.');
+      return;
+    }
+    setInstagramError('');
+    const ok = await runCloudTask(
+      () =>
+        onSaveUpiSettings({
+          ...upiSettings,
+          instagramUrl: normalized,
+        }),
+      normalized ? 'Instagram link saved live to storefront.' : 'Instagram link cleared.',
+    );
+    if (ok) {
+      setInstagramDraft(normalized);
     }
   };
 
@@ -265,6 +330,8 @@ export function AdminPanel({
       finishHex: product.variants[0]?.swatchHex ?? '#C9C0B1',
     });
     setFormError('');
+    setShowInlineNewCat(false);
+    setInlineNewCatInput('');
     setMode('form');
   };
 
@@ -281,7 +348,7 @@ export function AdminPanel({
     e.target.value = '';
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const parsedPrice = Number(form.price);
     if (!form.name.trim() || !form.material.trim() || !form.description.trim()) {
@@ -327,15 +394,21 @@ export function AdminPanel({
         careInstructions: form.careInstructions.trim() || 'Wipe gently with a dry soft cloth.',
         variants: updatedVariants,
       };
-      onUpdateProduct(updated);
-      flashStatus(`Updated "${updated.name}".`);
+      const ok = await runCloudTask(
+        () => onUpdateProduct(updated),
+        `Updated "${updated.name}" live on storefront.`,
+      );
+      if (ok) {
+        setMode('list');
+        setEditingProduct(null);
+      }
     } else {
       const slug = form.name
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '');
-      const id = `nt-${slug || 'piece'}-${Date.now().toString(36)}`;
+      const id = `nt-${(slug || 'piece').slice(0, 80)}-${Date.now().toString(36)}`;
       const created: Product = {
         id,
         slug: slug || id,
@@ -361,12 +434,15 @@ export function AdminPanel({
           },
         ],
       };
-      onAddProduct(created);
-      flashStatus(`Added "${created.name}" to storefront.`);
+      const ok = await runCloudTask(
+        () => onAddProduct(created),
+        `Published "${created.name}" live to storefront.`,
+      );
+      if (ok) {
+        setMode('list');
+        setEditingProduct(null);
+      }
     }
-
-    setMode('list');
-    setEditingProduct(null);
   };
 
   const handleExportCatalog = () => {
@@ -388,8 +464,10 @@ export function AdminPanel({
       try {
         const parsed = JSON.parse(String(reader.result));
         if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].id && parsed[0].name) {
-          onImportCatalog(parsed as Product[]);
-          flashStatus(`Imported ${parsed.length} products.`);
+          void runCloudTask(
+            () => onImportCatalog(parsed as Product[]),
+            `Published ${parsed.length} imported products live to storefront.`,
+          );
         } else {
           setFormError('Invalid catalog JSON file.');
         }
@@ -410,42 +488,39 @@ export function AdminPanel({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl h-full md:h-auto md:max-h-[90vh] bg-[#F7F7F5] border border-[#E4E4E0] rounded-none md:rounded-sm flex flex-col shadow-2xl overflow-hidden"
+        className="w-full max-w-5xl h-full md:h-auto md:max-h-[90vh] bg-[#FAF6EE] border border-[#E5DCCB] rounded-none md:rounded-lg flex flex-col shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 bg-white border-b border-[#E4E4E0] flex items-center justify-between gap-4 shrink-0">
+        <div className="px-6 py-4 bg-[#FFFDF8] border-b border-[#E5DCCB] flex items-center justify-between gap-4 shrink-0">
           <div>
-            <p className="text-xs font-medium text-[#5C5C57]">nitaara.com · Store Management</p>
-            <h2 className="font-serif text-2xl font-normal text-[#141413]">
+            <p className="text-xs font-medium text-[#9E7835]">
+              NITAARA Home Decor · Store Management{isAdminUser && authUser?.email ? ` · ${authUser.email}` : ''}
+            </p>
+            <h2 className="font-serif text-2xl font-normal text-[#231E18]">
               Store Admin Panel
             </h2>
           </div>
 
           <div className="flex items-center gap-2.5">
-            {isUnlocked && (
+            {authUser && isAdminUser && (
               <>
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowUpiSetup((prev) => !prev);
-                    setShowPinSetup(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] border border-[#DCDCD6] bg-[#F7F7F5] hover:border-[#141413] text-xs font-medium text-[#141413] rounded-sm cursor-pointer"
+                  onClick={() => setShowUpiSetup((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] border border-[#DDD2BE] bg-[#FAF6EE] hover:border-[#241F19] text-xs font-medium text-[#231E18] rounded-sm cursor-pointer"
                 >
                   <QrCode className="w-3.5 h-3.5" />
                   <span>UPI &amp; WhatsApp</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowPinSetup((prev) => !prev);
-                    setShowUpiSetup(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] border border-[#DCDCD6] bg-[#F7F7F5] hover:border-[#141413] text-xs font-medium text-[#141413] rounded-sm cursor-pointer"
+                  onClick={handleGoogleSignOut}
+                  disabled={isAuthBusy}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] border border-[#DDD2BE] bg-[#FAF6EE] hover:border-[#241F19] text-xs font-medium text-[#231E18] rounded-sm cursor-pointer"
                 >
-                  {savedPin ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                  <span>{savedPin ? 'Passcode Active' : 'Set Passcode'}</span>
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
                 </button>
               </>
             )}
@@ -453,71 +528,120 @@ export function AdminPanel({
               type="button"
               onClick={onClose}
               aria-label="Close Store Admin Panel"
-              className="w-10 h-10 flex items-center justify-center text-[#52524D] hover:text-[#141413] hover:bg-[#EAEAE6] rounded-sm cursor-pointer"
+              className="w-10 h-10 flex items-center justify-center text-[#5E5448] hover:text-[#231E18] hover:bg-[#EFE6D6] rounded-sm cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Passcode Gate when locked */}
-        {!isUnlocked ? (
+        {/* Auth Gate */}
+        {!authReady ? (
           <div className="p-8 md:p-14 flex flex-col items-center justify-center text-center">
-            <Lock className="w-7 h-7 text-[#1E3A2F] mb-3" />
-            <h3 className="font-serif text-2xl text-[#141413]">Owner Passcode Required</h3>
-            <p className="mt-1.5 text-sm text-[#52524D] max-w-sm">
-              Enter your store passcode to add products, edit descriptions, or change stock status.
+            <p className="text-sm text-[#5E5448]">Checking store authentication...</p>
+          </div>
+        ) : !authUser ? (
+          <div className="p-8 md:p-14 flex flex-col items-center justify-center text-center">
+            <Lock className="w-7 h-7 text-[#9E7835] mb-3" />
+            <h3 className="font-serif text-2xl text-[#231E18]">Store Owner Sign-In</h3>
+            <p className="mt-2 text-sm text-[#5E5448] max-w-md leading-relaxed">
+              Sign in with your Google account ({PRIMARY_OWNER_EMAIL}) so products, stock updates, and categories you add go live for all visitors immediately.
             </p>
-            <form onSubmit={handlePinUnlock} className="mt-6 w-full max-w-xs space-y-3">
-              <input
-                type="password"
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-                placeholder="Enter passcode"
-                aria-label="Admin passcode"
-                className="w-full px-3.5 py-2.5 min-h-[42px] bg-white border border-[#DCDCD6] rounded-sm text-sm text-center focus:outline-none focus:border-[#1E3A2F]"
-              />
-              {pinError && <p className="text-xs text-red-700">{pinError}</p>}
-              <button
-                type="submit"
-                className="w-full py-2.5 min-h-[42px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-sm font-medium rounded-sm cursor-pointer"
-              >
-                Unlock Admin Panel
-              </button>
-            </form>
+            {authError && (
+              <p role="alert" className="mt-4 text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded-sm max-w-sm">
+                {authError}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={isAuthBusy}
+              className="mt-6 px-6 py-3 min-h-[44px] bg-[#241F19] hover:bg-[#15120E] text-white text-sm font-medium rounded-full transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {isAuthBusy ? 'Signing in...' : 'Sign in with Google'}
+            </button>
+          </div>
+        ) : !isAdminUser ? (
+          <div className="p-8 md:p-14 flex flex-col items-center justify-center text-center">
+            <Lock className="w-7 h-7 text-[#8A3B2E] mb-3" />
+            <h3 className="font-serif text-2xl text-[#231E18]">Access Restricted</h3>
+            <p className="mt-2 text-sm text-[#5E5448] max-w-md leading-relaxed">
+              Signed in as <span className="font-medium text-[#231E18]">{authUser.email}</span>. Only the store owner ({PRIMARY_OWNER_EMAIL}) can publish changes to the live store.
+            </p>
+            <button
+              type="button"
+              onClick={handleGoogleSignOut}
+              disabled={isAuthBusy}
+              className="mt-6 px-5 py-2.5 min-h-[42px] border border-[#DDD2BE] bg-[#FFFDF8] hover:border-[#241F19] text-sm font-medium text-[#231E18] rounded-sm cursor-pointer"
+            >
+              Sign Out &amp; Switch Account
+            </button>
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            {/* Initial Cloud Sync Callout if Firestore catalog is not published yet */}
+            {!hasCloudCatalog && (
+              <div className="p-4 bg-[#FFFDF8] border border-[#9E7835]/50 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-[#5E5448] space-y-0.5">
+                  <span className="font-semibold text-[#231E18] block">
+                    Publish Store Catalog to Cloud
+                  </span>
+                  <span>
+                    Sync your current items and categories to Firebase once so every visitor sees them across all devices.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() =>
+                    void runCloudTask(
+                      onPublishToCloud,
+                      'Catalog & categories published live to Firebase.',
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] bg-[#241F19] hover:bg-[#15120E] text-white text-xs font-medium rounded-sm cursor-pointer shrink-0 disabled:opacity-60"
+                >
+                  <CloudUpload className="w-4 h-4" />
+                  <span>{isSaving ? 'Publishing...' : 'Publish to Cloud'}</span>
+                </button>
+              </div>
+            )}
+
             {/* UPI Payment Configuration Strip */}
             {showUpiSetup && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!upiDraft.upiId.trim()) return;
-                  onSaveUpiSettings({
-                    upiId: upiDraft.upiId.trim(),
-                    payeeName: upiDraft.payeeName.trim() || 'nitaara Home Atelier',
-                    currencySymbol: upiDraft.currencySymbol,
-                    whatsappNumber: upiDraft.whatsappNumber.replace(/[^\d]/g, '') || '919876543210',
+                  void runCloudTask(
+                    () =>
+                      onSaveUpiSettings({
+                        upiId: upiDraft.upiId.trim(),
+                        payeeName: upiDraft.payeeName.trim() || 'nitaara Home Atelier',
+                        currencySymbol: upiDraft.currencySymbol,
+                        whatsappNumber: upiDraft.whatsappNumber.replace(/[^\d]/g, '') || '919876543210',
+                        instagramUrl: upiSettings.instagramUrl ?? '',
+                      }),
+                    'UPI & WhatsApp settings saved live.',
+                  ).then((ok) => {
+                    if (ok) setShowUpiSetup(false);
                   });
-                  setShowUpiSetup(false);
-                  flashStatus('UPI & WhatsApp settings updated.');
                 }}
-                className="p-4 bg-white border border-[#DCDCD6] rounded-sm space-y-3"
+                className="p-4 bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm space-y-3"
               >
                 <div className="flex items-center justify-between">
                   <div>
-                    <span className="text-xs font-semibold text-[#141413] block">
+                    <span className="text-xs font-semibold text-[#231E18] block">
                       UPI Payment, Currency &amp; WhatsApp Confirmation
                     </span>
-                    <span className="text-xs text-[#5C5C57]">
+                    <span className="text-xs text-[#7C7062]">
                       Customers pay via your UPI ID and send their payment screenshot to your WhatsApp number to confirm orders.
                     </span>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                   <div>
-                    <label htmlFor="upi-id-input" className="block text-xs font-medium text-[#141413] mb-1">
+                    <label htmlFor="upi-id-input" className="block text-xs font-medium text-[#231E18] mb-1">
                       Merchant UPI ID *
                     </label>
                     <input
@@ -527,11 +651,11 @@ export function AdminPanel({
                       value={upiDraft.upiId}
                       onChange={(e) => setUpiDraft((prev) => ({ ...prev, upiId: e.target.value }))}
                       placeholder="yourname@okaxis"
-                      className="w-full px-3 py-2 min-h-[38px] bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                      className="w-full px-3 py-2 min-h-[38px] bg-[#FAF6EE] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="upi-name-input" className="block text-xs font-medium text-[#141413] mb-1">
+                    <label htmlFor="upi-name-input" className="block text-xs font-medium text-[#231E18] mb-1">
                       Payee Name
                     </label>
                     <input
@@ -540,11 +664,11 @@ export function AdminPanel({
                       value={upiDraft.payeeName}
                       onChange={(e) => setUpiDraft((prev) => ({ ...prev, payeeName: e.target.value }))}
                       placeholder="nitaara Home Atelier"
-                      className="w-full px-3 py-2 min-h-[38px] bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                      className="w-full px-3 py-2 min-h-[38px] bg-[#FAF6EE] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="whatsapp-number-input" className="block text-xs font-medium text-[#141413] mb-1">
+                    <label htmlFor="whatsapp-number-input" className="block text-xs font-medium text-[#231E18] mb-1">
                       WhatsApp Number *
                     </label>
                     <input
@@ -556,11 +680,11 @@ export function AdminPanel({
                         setUpiDraft((prev) => ({ ...prev, whatsappNumber: e.target.value }))
                       }
                       placeholder="919876543210"
-                      className="w-full px-3 py-2 min-h-[38px] bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs tabular-nums focus:outline-none focus:border-[#1E3A2F]"
+                      className="w-full px-3 py-2 min-h-[38px] bg-[#FAF6EE] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] tabular-nums focus:outline-none focus:border-[#9E7835]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="store-currency-select" className="block text-xs font-medium text-[#141413] mb-1">
+                    <label htmlFor="store-currency-select" className="block text-xs font-medium text-[#231E18] mb-1">
                       Store Currency
                     </label>
                     <select
@@ -572,7 +696,7 @@ export function AdminPanel({
                           currencySymbol: e.target.value as '₹' | '$',
                         }))
                       }
-                      className="w-full px-3 py-2 min-h-[38px] bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                      className="w-full px-3 py-2 min-h-[38px] bg-[#FAF6EE] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                     >
                       <option value="₹">₹ INR (Indian Rupee)</option>
                       <option value="$">$ USD (US Dollar)</option>
@@ -580,49 +704,25 @@ export function AdminPanel({
                   </div>
                   <button
                     type="submit"
-                    className="px-4 py-2 min-h-[38px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-xs font-medium rounded-sm cursor-pointer whitespace-nowrap"
+                    disabled={isSaving}
+                    className="px-4 py-2 min-h-[38px] bg-[#241F19] hover:bg-[#15120E] text-white text-xs font-medium rounded-sm cursor-pointer whitespace-nowrap disabled:opacity-60"
                   >
-                    Save Settings
+                    {isSaving ? 'Saving...' : 'Save Settings'}
                   </button>
                 </div>
               </form>
             )}
 
-            {/* Optional Passcode Setup Strip */}
-            {showPinSetup && (
-              <form
-                onSubmit={handleSavePin}
-                className="p-4 bg-white border border-[#DCDCD6] rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="text-xs text-[#52524D]">
-                  <span className="font-semibold text-[#141413] block">
-                    Protect Admin Panel with Passcode
-                  </span>
-                  Leave blank and save to remove passcode protection.
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="password"
-                    value={newPinInput}
-                    onChange={(e) => setNewPinInput(e.target.value)}
-                    placeholder={savedPin ? 'New passcode or blank' : 'Create passcode'}
-                    aria-label="New admin passcode"
-                    className="px-3 py-2 min-h-[38px] bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
-                  />
-                  <button
-                    type="submit"
-                    className="px-4 py-2 min-h-[38px] bg-[#1E3A2F] text-white text-xs font-medium rounded-sm cursor-pointer whitespace-nowrap"
-                  >
-                    Save
-                  </button>
-                </div>
-              </form>
+            {/* Status & Error Feedback */}
+            {cloudError && (
+              <p role="alert" className="px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-sm">
+                {cloudError}
+              </p>
             )}
 
-            {/* Status Feedback */}
             {statusMessage && (
-              <div className="px-4 py-2.5 bg-[#1E3A2F] text-white text-xs font-medium rounded-sm flex items-center gap-2">
-                <Check className="w-4 h-4 shrink-0" />
+              <div className="px-4 py-2.5 bg-[#241F19] text-white text-xs font-medium rounded-sm flex items-center gap-2">
+                <Check className="w-4 h-4 text-[#D8B467] shrink-0" />
                 <span>{statusMessage}</span>
               </div>
             )}
@@ -630,11 +730,11 @@ export function AdminPanel({
             {mode === 'list' ? (
               <>
                 {/* Summary & Toolbar */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#E4E4E0]">
-                  <div className="flex items-center gap-3 text-sm text-[#52524D] tabular-nums">
-                    <span className="font-medium text-[#141413]">{products.length} products</span>
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#E5DCCB]">
+                  <div className="flex items-center gap-3 text-sm text-[#5E5448] tabular-nums">
+                    <span className="font-medium text-[#231E18]">{products.length} products</span>
                     <span aria-hidden="true">·</span>
-                    <span className="text-[#1E3A2F] font-medium">{inStockCount} In Stock</span>
+                    <span className="text-[#2E5D46] font-medium">{inStockCount} In Stock</span>
                     <span aria-hidden="true">·</span>
                     <span className="text-[#8A3B2E]">{outOfStockCount} Out of Stock</span>
                   </div>
@@ -643,7 +743,8 @@ export function AdminPanel({
                     <button
                       type="button"
                       onClick={openAddForm}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-xs font-medium rounded-sm transition-colors cursor-pointer"
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] bg-[#241F19] hover:bg-[#15120E] text-white text-xs font-medium rounded-sm transition-colors cursor-pointer disabled:opacity-60"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Add Product</span>
@@ -652,7 +753,7 @@ export function AdminPanel({
                     <button
                       type="button"
                       onClick={handleExportCatalog}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] border border-[#DCDCD6] bg-white hover:border-[#141413] text-xs font-medium text-[#141413] rounded-sm cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] border border-[#DDD2BE] bg-[#FFFDF8] hover:border-[#241F19] text-xs font-medium text-[#231E18] rounded-sm cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Export</span>
@@ -661,7 +762,8 @@ export function AdminPanel({
                     <button
                       type="button"
                       onClick={() => importInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] border border-[#DCDCD6] bg-white hover:border-[#141413] text-xs font-medium text-[#141413] rounded-sm cursor-pointer"
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] border border-[#DDD2BE] bg-[#FFFDF8] hover:border-[#241F19] text-xs font-medium text-[#231E18] rounded-sm cursor-pointer disabled:opacity-60"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       <span>Import</span>
@@ -678,7 +780,8 @@ export function AdminPanel({
                       <button
                         type="button"
                         onClick={() => setConfirmReset(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] border border-[#DCDCD6] bg-white hover:border-[#141413] text-xs font-medium text-[#52524D] rounded-sm cursor-pointer"
+                        disabled={isSaving}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] border border-[#DDD2BE] bg-[#FFFDF8] hover:border-[#241F19] text-xs font-medium text-[#5E5448] rounded-sm cursor-pointer disabled:opacity-60"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Reset</span>
@@ -687,12 +790,14 @@ export function AdminPanel({
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
+                          disabled={isSaving}
                           onClick={() => {
-                            onResetCatalog();
-                            setConfirmReset(false);
-                            flashStatus('Catalog restored to default pieces.');
+                            void runCloudTask(
+                              onResetCatalog,
+                              'Catalog restored to default pieces.',
+                            ).then(() => setConfirmReset(false));
                           }}
-                          className="px-3 py-2 min-h-[40px] bg-[#8A3B2E] text-white text-xs font-medium rounded-sm cursor-pointer"
+                          className="px-3 py-2 min-h-[40px] bg-[#8A3B2E] text-white text-xs font-medium rounded-sm cursor-pointer disabled:opacity-60"
                         >
                           Confirm Reset
                         </button>
@@ -711,17 +816,17 @@ export function AdminPanel({
                 {/* Category Management Section */}
                 <section
                   aria-label="Manage Categories"
-                  className="p-4 bg-white border border-[#E4E4E0] rounded-sm space-y-3.5"
+                  className="p-4 bg-[#FFFDF8] border border-[#E5DCCB] rounded-sm space-y-3.5"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Tag className="w-4 h-4 text-[#1E3A2F]" aria-hidden="true" />
-                      <h3 className="text-xs font-semibold text-[#141413] uppercase tracking-wide">
+                      <Tag className="w-4 h-4 text-[#9E7835]" aria-hidden="true" />
+                      <h3 className="text-xs font-semibold text-[#231E18] uppercase tracking-wide">
                         Categories ({categories.length})
                       </h3>
                     </div>
-                    <p className="text-xs text-[#5C5C57]">
-                      Added categories appear immediately in storefront filters and product forms.
+                    <p className="text-xs text-[#7C7062]">
+                      Added categories sync live to storefront filters and product forms.
                     </p>
                   </div>
 
@@ -735,11 +840,12 @@ export function AdminPanel({
                       }}
                       placeholder="New category name (e.g. Wall Art, Mirrors, Brassware)"
                       aria-label="New category name"
-                      className="flex-1 px-3 py-2 min-h-[38px] bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs text-[#141413] placeholder:text-[#787872] focus:outline-none focus:border-[#1E3A2F]"
+                      className="flex-1 px-3 py-2 min-h-[38px] bg-[#FAF6EE] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] placeholder:text-[#8E8272] focus:outline-none focus:border-[#9E7835]"
                     />
                     <button
                       type="submit"
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-xs font-medium rounded-sm transition-colors cursor-pointer shrink-0"
+                      disabled={isSaving}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] bg-[#241F19] hover:bg-[#15120E] text-white text-xs font-medium rounded-sm transition-colors cursor-pointer shrink-0 disabled:opacity-60"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Add Category</span>
@@ -759,19 +865,21 @@ export function AdminPanel({
                       return (
                         <div
                           key={cat}
-                          className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs text-[#141413]"
+                          className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#FAF6EE] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18]"
                         >
                           <span className="font-medium">{cat}</span>
-                          <span className="text-[#5C5C57] tabular-nums">({itemCount})</span>
+                          <span className="text-[#7C7062] tabular-nums">({itemCount})</span>
                           {categories.length > 1 &&
                             (isConfirming ? (
                               <span className="inline-flex items-center gap-1 ml-1">
                                 <button
                                   type="button"
+                                  disabled={isSaving}
                                   onClick={() => {
-                                    onDeleteCategory(cat);
-                                    setConfirmDeleteCat(null);
-                                    flashStatus(`Removed category "${cat}".`);
+                                    void runCloudTask(
+                                      () => onDeleteCategory(cat),
+                                      `Removed category "${cat}".`,
+                                    ).then(() => setConfirmDeleteCat(null));
                                   }}
                                   className="px-2 py-0.5 bg-[#8A3B2E] text-white text-[11px] font-medium rounded-sm cursor-pointer"
                                 >
@@ -780,7 +888,7 @@ export function AdminPanel({
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteCat(null)}
-                                  className="px-1.5 py-0.5 text-[11px] text-[#52524D] cursor-pointer"
+                                  className="px-1.5 py-0.5 text-[11px] text-[#5E5448] cursor-pointer"
                                 >
                                   Cancel
                                 </button>
@@ -788,16 +896,19 @@ export function AdminPanel({
                             ) : (
                               <button
                                 type="button"
+                                disabled={isSaving}
                                 onClick={() => {
                                   if (itemCount === 0) {
-                                    onDeleteCategory(cat);
-                                    flashStatus(`Removed category "${cat}".`);
+                                    void runCloudTask(
+                                      () => onDeleteCategory(cat),
+                                      `Removed category "${cat}".`,
+                                    );
                                   } else {
                                     setConfirmDeleteCat(cat);
                                   }
                                 }}
                                 aria-label={`Remove category ${cat}`}
-                                className="p-0.5 text-[#787872] hover:text-[#8A3B2E] cursor-pointer"
+                                className="p-0.5 text-[#8E8272] hover:text-[#8A3B2E] cursor-pointer"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
@@ -808,31 +919,89 @@ export function AdminPanel({
                   </div>
                 </section>
 
+                {/* Connect on Social Media Section */}
+                <section
+                  aria-label="Connect on Social Media"
+                  className="p-4 bg-[#FFFDF8] border border-[#E5DCCB] rounded-sm space-y-3"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Instagram className="w-4 h-4 text-[#9E7835]" aria-hidden="true" />
+                      <h3 className="text-xs font-semibold text-[#231E18] uppercase tracking-wide">
+                        Connect on Social Media
+                      </h3>
+                    </div>
+                    {upiSettings.instagramUrl && (
+                      <a
+                        href={upiSettings.instagramUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#9E7835] hover:text-[#231E18] underline underline-offset-2"
+                      >
+                        <span>Open Live Instagram Link</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-[#7C7062]">
+                    Add your Instagram profile URL or @handle below so customers can follow nitaara directly from your website.
+                  </p>
+
+                  <form onSubmit={handleSaveInstagramSubmit} className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="text"
+                      value={instagramDraft}
+                      onChange={(e) => {
+                        setInstagramDraft(e.target.value);
+                        if (instagramError) setInstagramError('');
+                      }}
+                      placeholder="https://instagram.com/nitaarahome or @nitaarahome"
+                      aria-label="Instagram profile link"
+                      className="flex-1 px-3 py-2 min-h-[38px] bg-[#FAF6EE] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] placeholder:text-[#8E8272] focus:outline-none focus:border-[#9E7835]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSaving}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] bg-[#241F19] hover:bg-[#15120E] text-white text-xs font-medium rounded-sm transition-colors cursor-pointer shrink-0 disabled:opacity-60"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Save Instagram Link</span>
+                    </button>
+                  </form>
+
+                  {instagramError && (
+                    <p role="alert" className="text-xs text-red-700">
+                      {instagramError}
+                    </p>
+                  )}
+                </section>
+
                 {/* Product Management Rows */}
                 <div className="space-y-3">
                   {products.map((product) => (
                     <div
                       key={product.id}
-                      className="p-4 bg-white border border-[#E4E4E0] rounded-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      className="p-4 bg-[#FFFDF8] border border-[#E5DCCB] rounded-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
                       <div className="flex items-start gap-4 min-w-0">
-                        <div className="w-24 aspect-[4/3] bg-[#EAEAE6] rounded-sm overflow-hidden shrink-0">
+                        <div className="w-24 aspect-[4/3] bg-[#EFE6D6] rounded-sm overflow-hidden shrink-0">
                           <ProductVisual product={product} />
                         </div>
 
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2 text-xs text-[#5C5C57]">
+                          <div className="flex items-center gap-2 text-xs text-[#7C7062]">
                             <span>{product.category}</span>
                             <span aria-hidden="true">·</span>
                             <span className="truncate">{product.material}</span>
                           </div>
-                          <h3 className="mt-0.5 text-sm font-semibold text-[#141413] truncate">
+                          <h3 className="mt-0.5 text-sm font-semibold text-[#231E18] truncate">
                             {product.name}
                           </h3>
-                          <p className="mt-1 text-xs text-[#52524D] line-clamp-1 max-w-md">
+                          <p className="mt-1 text-xs text-[#5E5448] line-clamp-1 max-w-md">
                             {product.description}
                           </p>
-                          <p className="mt-1 text-sm font-medium text-[#141413] tabular-nums">
+                          <p className="mt-1 text-sm font-medium text-[#231E18] tabular-nums">
                             {upiSettings.currencySymbol}
                             {product.price}
                           </p>
@@ -841,23 +1010,23 @@ export function AdminPanel({
 
                       {/* Controls: ON/OFF Stock Toggle, Edit, Delete */}
                       <div className="flex flex-wrap items-center gap-4 shrink-0 md:justify-end">
-                        {/* Explicit ON / OFF Stock Switch */}
-                        <div className="flex items-center gap-2.5 pr-2 border-r border-[#EAEAE6]">
+                        <div className="flex items-center gap-2.5 pr-2 border-r border-[#E5DCCB]">
                           <button
                             type="button"
                             role="switch"
+                            disabled={isSaving}
                             aria-checked={product.inStock}
                             aria-label={`Toggle stock status for ${product.name}`}
                             onClick={() => {
-                              onToggleStock(product.id);
-                              flashStatus(
+                              void runCloudTask(
+                                () => onToggleStock(product.id),
                                 `${product.name} marked as ${
                                   product.inStock ? 'Out of Stock' : 'In Stock'
                                 }.`,
                               );
                             }}
-                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A2F] ${
-                              product.inStock ? 'bg-[#1E3A2F]' : 'bg-[#C8C7C0]'
+                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9E7835] disabled:opacity-60 ${
+                              product.inStock ? 'bg-[#2E5D46]' : 'bg-[#CFC5B4]'
                             }`}
                           >
                             <span
@@ -869,7 +1038,7 @@ export function AdminPanel({
                           </button>
                           <span
                             className={`text-xs font-medium min-w-[84px] ${
-                              product.inStock ? 'text-[#1E3A2F]' : 'text-[#8A3B2E]'
+                              product.inStock ? 'text-[#2E5D46]' : 'text-[#8A3B2E]'
                             }`}
                           >
                             {product.inStock ? 'In Stock (ON)' : 'Out of Stock'}
@@ -879,7 +1048,7 @@ export function AdminPanel({
                         <button
                           type="button"
                           onClick={() => openEditForm(product)}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] border border-[#DCDCD6] hover:border-[#141413] bg-[#F7F7F5] text-xs font-medium text-[#141413] rounded-sm cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] border border-[#DDD2BE] hover:border-[#241F19] bg-[#FAF6EE] text-xs font-medium text-[#231E18] rounded-sm cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                           <span>Edit</span>
@@ -889,19 +1058,21 @@ export function AdminPanel({
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
+                              disabled={isSaving}
                               onClick={() => {
-                                onDeleteProduct(product.id);
-                                setConfirmDeleteId(null);
-                                flashStatus(`Removed "${product.name}".`);
+                                void runCloudTask(
+                                  () => onDeleteProduct(product.id),
+                                  `Removed "${product.name}".`,
+                                ).then(() => setConfirmDeleteId(null));
                               }}
-                              className="px-3 py-2 min-h-[38px] bg-[#8A3B2E] text-white text-xs font-medium rounded-sm cursor-pointer"
+                              className="px-3 py-2 min-h-[38px] bg-[#8A3B2E] text-white text-xs font-medium rounded-sm cursor-pointer disabled:opacity-60"
                             >
                               Confirm
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-2 min-h-[38px] text-xs text-[#52524D] cursor-pointer"
+                              className="px-2 py-2 min-h-[38px] text-xs text-[#5E5448] cursor-pointer"
                             >
                               Cancel
                             </button>
@@ -911,7 +1082,7 @@ export function AdminPanel({
                             type="button"
                             onClick={() => setConfirmDeleteId(product.id)}
                             aria-label={`Delete ${product.name}`}
-                            className="w-9 h-9 flex items-center justify-center text-[#787872] hover:text-[#8A3B2E] hover:bg-[#F7F7F5] rounded-sm cursor-pointer"
+                            className="w-9 h-9 flex items-center justify-center text-[#8E8272] hover:text-[#8A3B2E] hover:bg-[#FAF6EE] rounded-sm cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -924,8 +1095,8 @@ export function AdminPanel({
             ) : (
               /* Add / Edit Product Form */
               <form onSubmit={handleFormSubmit} className="space-y-6">
-                <div className="flex items-center justify-between pb-4 border-b border-[#E4E4E0]">
-                  <h3 className="font-serif text-2xl text-[#141413]">
+                <div className="flex items-center justify-between pb-4 border-b border-[#E5DCCB]">
+                  <h3 className="font-serif text-2xl text-[#231E18]">
                     {editingProduct ? `Edit: ${editingProduct.name}` : 'Add New Product'}
                   </h3>
                   <button
@@ -934,7 +1105,7 @@ export function AdminPanel({
                       setMode('list');
                       setEditingProduct(null);
                     }}
-                    className="text-xs font-medium text-[#52524D] hover:text-[#141413] underline underline-offset-4 cursor-pointer"
+                    className="text-xs font-medium text-[#5E5448] hover:text-[#231E18] underline underline-offset-4 cursor-pointer"
                   >
                     Back to Inventory List
                   </button>
@@ -943,7 +1114,7 @@ export function AdminPanel({
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                   {/* Image Upload & Preview */}
                   <div className="lg:col-span-5 space-y-4">
-                    <div className="aspect-[4/3] w-full bg-[#EAEAE6] border border-[#DCDCD6] rounded-sm overflow-hidden flex items-center justify-center">
+                    <div className="aspect-[4/3] w-full bg-[#EFE6D6] border border-[#DDD2BE] rounded-sm overflow-hidden flex items-center justify-center">
                       {form.imageUrl ? (
                         <img
                           src={form.imageUrl}
@@ -952,8 +1123,8 @@ export function AdminPanel({
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <div className="text-center p-6 text-xs text-[#5C5C57]">
-                          <p className="font-medium text-[#141413]">Product Image Preview</p>
+                        <div className="text-center p-6 text-xs text-[#7C7062]">
+                          <p className="font-medium text-[#231E18]">Product Image Preview</p>
                           <p className="mt-1">Upload a photo or paste an image link below.</p>
                         </div>
                       )}
@@ -963,7 +1134,7 @@ export function AdminPanel({
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[40px] bg-white border border-[#DCDCD6] hover:border-[#141413] text-xs font-medium text-[#141413] rounded-sm cursor-pointer"
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[40px] bg-[#FFFDF8] border border-[#DDD2BE] hover:border-[#241F19] text-xs font-medium text-[#231E18] rounded-sm cursor-pointer"
                       >
                         <Upload className="w-4 h-4" />
                         <span>Upload Product Photo</span>
@@ -977,7 +1148,7 @@ export function AdminPanel({
                       />
 
                       <div>
-                        <label htmlFor="prod-img-url" className="block text-xs font-medium text-[#5C5C57] mb-1">
+                        <label htmlFor="prod-img-url" className="block text-xs font-medium text-[#5E5448] mb-1">
                           Or Paste Image URL
                         </label>
                         <input
@@ -986,16 +1157,16 @@ export function AdminPanel({
                           value={form.imageUrl.startsWith('data:') ? '' : form.imageUrl}
                           onChange={(e) => setForm((prev) => ({ ...prev, imageUrl: e.target.value }))}
                           placeholder="https://... or /assets/..."
-                          className="w-full px-3 py-2 min-h-[38px] bg-white border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 min-h-[38px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>
                     </div>
 
                     {/* Stock ON/OFF Card */}
-                    <div className="p-4 bg-white border border-[#E4E4E0] rounded-sm flex items-center justify-between gap-3">
+                    <div className="p-4 bg-[#FFFDF8] border border-[#E5DCCB] rounded-sm flex items-center justify-between gap-3">
                       <div>
-                        <p className="text-xs font-semibold text-[#141413]">Inventory Status</p>
-                        <p className="text-xs text-[#5C5C57]">
+                        <p className="text-xs font-semibold text-[#231E18]">Inventory Status</p>
+                        <p className="text-xs text-[#7C7062]">
                           {form.inStock
                             ? 'Available for customers to purchase'
                             : 'Shown as Out of Stock on storefront'}
@@ -1007,7 +1178,7 @@ export function AdminPanel({
                         aria-checked={form.inStock}
                         onClick={() => setForm((prev) => ({ ...prev, inStock: !prev.inStock }))}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
-                          form.inStock ? 'bg-[#1E3A2F]' : 'bg-[#C8C7C0]'
+                          form.inStock ? 'bg-[#2E5D46]' : 'bg-[#CFC5B4]'
                         }`}
                       >
                         <span
@@ -1024,7 +1195,7 @@ export function AdminPanel({
                   <div className="lg:col-span-7 space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label htmlFor="prod-name" className="block text-xs font-medium text-[#141413] mb-1">
+                        <label htmlFor="prod-name" className="block text-xs font-medium text-[#231E18] mb-1">
                           Product Name *
                         </label>
                         <input
@@ -1034,12 +1205,12 @@ export function AdminPanel({
                           value={form.name}
                           onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
                           placeholder="e.g. Terra Marble Pedestal"
-                          className="w-full px-3 py-2 min-h-[40px] bg-white border border-[#DCDCD6] rounded-sm text-sm focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 min-h-[40px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-sm text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>
 
                       <div>
-                        <label htmlFor="prod-price" className="block text-xs font-medium text-[#141413] mb-1">
+                        <label htmlFor="prod-price" className="block text-xs font-medium text-[#231E18] mb-1">
                           Price ({upiSettings.currencySymbol === '₹' ? 'INR ₹' : 'USD $'}) *
                         </label>
                         <input
@@ -1050,7 +1221,7 @@ export function AdminPanel({
                           value={form.price}
                           onChange={(e) => setForm((prev) => ({ ...prev, price: e.target.value }))}
                           placeholder={upiSettings.currencySymbol === '₹' ? '2450' : '220'}
-                          className="w-full px-3 py-2 min-h-[40px] bg-white border border-[#DCDCD6] rounded-sm text-sm tabular-nums focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 min-h-[40px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-sm text-[#231E18] tabular-nums focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>
                     </div>
@@ -1058,7 +1229,7 @@ export function AdminPanel({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <div className="flex items-center justify-between mb-1">
-                          <label htmlFor="prod-category" className="block text-xs font-medium text-[#141413]">
+                          <label htmlFor="prod-category" className="block text-xs font-medium text-[#231E18]">
                             Category
                           </label>
                           <button
@@ -1067,7 +1238,7 @@ export function AdminPanel({
                               setShowInlineNewCat((prev) => !prev);
                               setCategoryError('');
                             }}
-                            className="text-xs font-medium text-[#1E3A2F] hover:underline underline-offset-2 cursor-pointer"
+                            className="text-xs font-medium text-[#9E7835] hover:text-[#231E18] hover:underline underline-offset-2 cursor-pointer"
                           >
                             {showInlineNewCat ? 'Close' : '+ New Category'}
                           </button>
@@ -1081,7 +1252,7 @@ export function AdminPanel({
                               category: e.target.value as ProductCategory,
                             }))
                           }
-                          className="w-full px-3 py-2 min-h-[40px] bg-white border border-[#DCDCD6] rounded-sm text-sm focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 min-h-[40px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-sm text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         >
                           {categories.map((cat) => (
                             <option key={cat} value={cat}>
@@ -1101,19 +1272,26 @@ export function AdminPanel({
                                 }}
                                 placeholder="New category name"
                                 aria-label="New category name"
-                                className="flex-1 px-2.5 py-1.5 min-h-[34px] bg-white border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                                className="flex-1 px-2.5 py-1.5 min-h-[34px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                               />
                               <button
                                 type="button"
+                                disabled={isSaving}
                                 onClick={() => {
-                                  const created = tryCreateCategory(inlineNewCatInput);
-                                  if (created) {
-                                    setForm((prev) => ({ ...prev, category: created }));
-                                    setInlineNewCatInput('');
-                                    setShowInlineNewCat(false);
-                                  }
+                                  const cleaned = validateCategoryName(inlineNewCatInput);
+                                  if (!cleaned) return;
+                                  void runCloudTask(
+                                    () => onAddCategory(cleaned),
+                                    `Added category "${cleaned}".`,
+                                  ).then((ok) => {
+                                    if (ok) {
+                                      setForm((prev) => ({ ...prev, category: cleaned }));
+                                      setInlineNewCatInput('');
+                                      setShowInlineNewCat(false);
+                                    }
+                                  });
                                 }}
-                                className="px-3 py-1.5 min-h-[34px] bg-[#1E3A2F] text-white text-xs font-medium rounded-sm cursor-pointer shrink-0"
+                                className="px-3 py-1.5 min-h-[34px] bg-[#241F19] hover:bg-[#15120E] text-white text-xs font-medium rounded-sm cursor-pointer shrink-0 disabled:opacity-60"
                               >
                                 Add
                               </button>
@@ -1128,7 +1306,7 @@ export function AdminPanel({
                       </div>
 
                       <div>
-                        <label htmlFor="prod-material" className="block text-xs font-medium text-[#141413] mb-1">
+                        <label htmlFor="prod-material" className="block text-xs font-medium text-[#231E18] mb-1">
                           Material *
                         </label>
                         <input
@@ -1138,13 +1316,13 @@ export function AdminPanel({
                           value={form.material}
                           onChange={(e) => setForm((prev) => ({ ...prev, material: e.target.value }))}
                           placeholder="e.g. Honed Limestone & Brass"
-                          className="w-full px-3 py-2 min-h-[40px] bg-white border border-[#DCDCD6] rounded-sm text-sm focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 min-h-[40px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-sm text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label htmlFor="prod-desc" className="block text-xs font-medium text-[#141413] mb-1">
+                      <label htmlFor="prod-desc" className="block text-xs font-medium text-[#231E18] mb-1">
                         Description *
                       </label>
                       <textarea
@@ -1154,13 +1332,13 @@ export function AdminPanel({
                         value={form.description}
                         onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
                         placeholder="Describe the design, texture, and styling for this piece..."
-                        className="w-full px-3 py-2 bg-white border border-[#DCDCD6] rounded-sm text-sm focus:outline-none focus:border-[#1E3A2F]"
+                        className="w-full px-3 py-2 bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-sm text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
-                        <label htmlFor="prod-dim" className="block text-xs font-medium text-[#141413] mb-1">
+                        <label htmlFor="prod-dim" className="block text-xs font-medium text-[#231E18] mb-1">
                           Dimensions
                         </label>
                         <input
@@ -1169,11 +1347,11 @@ export function AdminPanel({
                           value={form.dimensions}
                           onChange={(e) => setForm((prev) => ({ ...prev, dimensions: e.target.value }))}
                           placeholder="24 cm Ø × 30 cm H"
-                          className="w-full px-3 py-2 min-h-[38px] bg-white border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 min-h-[38px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>
                       <div>
-                        <label htmlFor="prod-weight" className="block text-xs font-medium text-[#141413] mb-1">
+                        <label htmlFor="prod-weight" className="block text-xs font-medium text-[#231E18] mb-1">
                           Weight
                         </label>
                         <input
@@ -1182,11 +1360,11 @@ export function AdminPanel({
                           value={form.weight}
                           onChange={(e) => setForm((prev) => ({ ...prev, weight: e.target.value }))}
                           placeholder="2.8 kg"
-                          className="w-full px-3 py-2 min-h-[38px] bg-white border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 min-h-[38px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>
                       <div>
-                        <label htmlFor="prod-room" className="block text-xs font-medium text-[#141413] mb-1">
+                        <label htmlFor="prod-room" className="block text-xs font-medium text-[#231E18] mb-1">
                           Room / Placement
                         </label>
                         <input
@@ -1195,14 +1373,14 @@ export function AdminPanel({
                           value={form.room}
                           onChange={(e) => setForm((prev) => ({ ...prev, room: e.target.value }))}
                           placeholder="Living Room"
-                          className="w-full px-3 py-2 min-h-[38px] bg-white border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 min-h-[38px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label htmlFor="prod-finish" className="block text-xs font-medium text-[#141413] mb-1">
+                        <label htmlFor="prod-finish" className="block text-xs font-medium text-[#231E18] mb-1">
                           Primary Finish Name
                         </label>
                         <input
@@ -1211,12 +1389,12 @@ export function AdminPanel({
                           value={form.finishName}
                           onChange={(e) => setForm((prev) => ({ ...prev, finishName: e.target.value }))}
                           placeholder="Warm Ivory"
-                          className="w-full px-3 py-2 min-h-[38px] bg-white border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 min-h-[38px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>
 
                       <div>
-                        <label htmlFor="prod-swatch" className="block text-xs font-medium text-[#141413] mb-1">
+                        <label htmlFor="prod-swatch" className="block text-xs font-medium text-[#231E18] mb-1">
                           Finish Swatch Color
                         </label>
                         <div className="flex items-center gap-2">
@@ -1225,16 +1403,16 @@ export function AdminPanel({
                             type="color"
                             value={form.finishHex}
                             onChange={(e) => setForm((prev) => ({ ...prev, finishHex: e.target.value }))}
-                            className="h-9 w-12 bg-white border border-[#DCDCD6] rounded-sm cursor-pointer"
+                            className="h-9 w-12 bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm cursor-pointer"
                           />
-                          <span className="text-xs text-[#5C5C57] tabular-nums">{form.finishHex}</span>
+                          <span className="text-xs text-[#7C7062] tabular-nums">{form.finishHex}</span>
                         </div>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label htmlFor="prod-craft" className="block text-xs font-medium text-[#141413] mb-1">
+                        <label htmlFor="prod-craft" className="block text-xs font-medium text-[#231E18] mb-1">
                           Craft &amp; Provenance
                         </label>
                         <textarea
@@ -1243,12 +1421,12 @@ export function AdminPanel({
                           value={form.craftNotes}
                           onChange={(e) => setForm((prev) => ({ ...prev, craftNotes: e.target.value }))}
                           placeholder="Optional provenance details..."
-                          className="w-full px-3 py-2 bg-white border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>
 
                       <div>
-                        <label htmlFor="prod-care" className="block text-xs font-medium text-[#141413] mb-1">
+                        <label htmlFor="prod-care" className="block text-xs font-medium text-[#231E18] mb-1">
                           Care Instructions
                         </label>
                         <textarea
@@ -1257,7 +1435,7 @@ export function AdminPanel({
                           value={form.careInstructions}
                           onChange={(e) => setForm((prev) => ({ ...prev, careInstructions: e.target.value }))}
                           placeholder="Optional cleaning / care guidance..."
-                          className="w-full px-3 py-2 bg-white border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                          className="w-full px-3 py-2 bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>
                     </div>
@@ -1275,15 +1453,20 @@ export function AdminPanel({
                           setMode('list');
                           setEditingProduct(null);
                         }}
-                        className="px-4 py-2.5 min-h-[42px] border border-[#DCDCD6] bg-white text-xs font-medium text-[#141413] rounded-sm cursor-pointer"
+                        className="px-4 py-2.5 min-h-[42px] border border-[#DDD2BE] bg-[#FFFDF8] text-xs font-medium text-[#231E18] rounded-sm cursor-pointer"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
-                        className="px-6 py-2.5 min-h-[42px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-xs font-medium rounded-sm cursor-pointer"
+                        disabled={isSaving}
+                        className="px-6 py-2.5 min-h-[42px] bg-[#241F19] hover:bg-[#15120E] text-white text-xs font-medium rounded-sm cursor-pointer disabled:opacity-60"
                       >
-                        {editingProduct ? 'Save Changes' : 'Add Product to Store'}
+                        {isSaving
+                          ? 'Publishing...'
+                          : editingProduct
+                          ? 'Save Changes Live'
+                          : 'Publish Product Live'}
                       </button>
                     </div>
                   </div>

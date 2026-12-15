@@ -56,29 +56,29 @@ export function ProductDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-0 md:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#231E18]/50 backdrop-blur-[2px] p-0 md:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pdp-title"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-5xl h-full md:h-auto md:max-h-[90vh] bg-[#F7F7F5] border border-[#E4E4E0] rounded-none md:rounded-sm overflow-y-auto shadow-xl"
+        className="relative w-full max-w-5xl h-full md:h-auto md:max-h-[90vh] bg-[#FAF6EE] border border-[#E5DCCB] rounded-none md:rounded-sm overflow-y-auto shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
           aria-label="Close product details"
-          className="sticky top-4 float-right mr-4 mt-4 z-10 w-10 h-10 flex items-center justify-center bg-white border border-[#E4E4E0] text-[#141413] hover:bg-[#EAEAE6] rounded-sm transition-colors cursor-pointer"
+          className="sticky top-4 float-right mr-4 mt-4 z-10 w-10 h-10 flex items-center justify-center bg-[#FFFDF8] border border-[#DDD2BE] text-[#231E18] hover:bg-[#EFE6D6] rounded-sm transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
 
         <div className="grid grid-cols-1 lg:grid-cols-12">
           {/* Left Sticky Gallery */}
-          <div className="lg:col-span-7 bg-[#EAEAE6] p-6 md:p-10 flex flex-col justify-between">
-            <div className="aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#E4E4DF]">
+          <div className="lg:col-span-7 bg-[#F4ECDC] p-6 md:p-10 flex flex-col justify-between">
+            <div className="aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#EFE6D6] border border-[#E5DCCB]">
               <ProductVisual
                 product={product}
                 selectedVariantId={selectedVariant.id}
@@ -86,49 +86,49 @@ export function ProductDetailModal({
               />
             </div>
 
-            <div className="mt-6 pt-5 border-t border-[#D8D7D0] grid grid-cols-3 gap-4 text-xs">
+            <div className="mt-6 pt-5 border-t border-[#DDD2BE] grid grid-cols-3 gap-4 text-xs">
               <div>
-                <span className="text-[#5C5C57] block">Dimensions</span>
-                <span className="mt-1 font-medium text-[#141413] tabular-nums block">
+                <span className="text-[#7C7062] block">Dimensions</span>
+                <span className="mt-1 font-medium text-[#231E18] tabular-nums block">
                   {product.dimensions}
                 </span>
               </div>
               <div>
-                <span className="text-[#5C5C57] block">Weight</span>
-                <span className="mt-1 font-medium text-[#141413] tabular-nums block">
+                <span className="text-[#7C7062] block">Weight</span>
+                <span className="mt-1 font-medium text-[#231E18] tabular-nums block">
                   {product.weight}
                 </span>
               </div>
               <div>
-                <span className="text-[#5C5C57] block">Placement</span>
-                <span className="mt-1 font-medium text-[#141413] block">{product.room}</span>
+                <span className="text-[#7C7062] block">Placement</span>
+                <span className="mt-1 font-medium text-[#231E18] block">{product.room}</span>
               </div>
             </div>
           </div>
 
           {/* Right Contiguous Purchase Module */}
-          <div className="lg:col-span-5 p-6 md:p-10 flex flex-col justify-between bg-[#F7F7F5]">
+          <div className="lg:col-span-5 p-6 md:p-10 flex flex-col justify-between bg-[#FAF6EE]">
             <div>
-              <div className="flex items-center gap-2 text-xs text-[#5C5C57]">
+              <div className="flex items-center gap-2 text-xs text-[#9E7835] font-medium">
                 <span>{product.category}</span>
                 <span aria-hidden="true">·</span>
-                <span>{product.material}</span>
+                <span className="text-[#7C7062] font-normal">{product.material}</span>
               </div>
 
               <h2
                 id="pdp-title"
-                className="mt-2 font-serif text-3xl font-normal tracking-tight text-[#141413]"
+                className="mt-2 font-serif text-3xl font-normal tracking-tight text-[#231E18]"
               >
                 {product.name}
               </h2>
 
               <div className="mt-3 flex items-baseline gap-4">
-                <span className="text-xl font-semibold text-[#141413] tabular-nums">
+                <span className="text-xl font-semibold text-[#231E18] tabular-nums">
                   {currencySymbol}
                   {unitPrice}
                 </span>
                 {product.inStock ? (
-                  <span className="text-xs font-medium text-[#1E3A2F]">
+                  <span className="text-xs font-medium text-[#2E5D46]">
                     {product.availability} — Ships in 2 business days
                   </span>
                 ) : (
@@ -138,14 +138,14 @@ export function ProductDetailModal({
                 )}
               </div>
 
-              <p className="mt-5 text-sm leading-relaxed text-[#42423E]">
+              <p className="mt-5 text-sm leading-relaxed text-[#5E5448]">
                 {product.description}
               </p>
 
               {/* Variant Selector */}
-              <div className="mt-6 pt-6 border-t border-[#E4E4E0]">
-                <span className="text-xs font-medium text-[#5C5C57] block">
-                  Finish: <span className="text-[#141413]">{selectedVariant.name}</span>
+              <div className="mt-6 pt-6 border-t border-[#E5DCCB]">
+                <span className="text-xs font-medium text-[#7C7062] block">
+                  Finish: <span className="text-[#231E18]">{selectedVariant.name}</span>
                 </span>
                 <div className="mt-3 flex flex-wrap gap-2.5">
                   {product.variants.map((variant) => {
@@ -157,8 +157,8 @@ export function ProductDetailModal({
                         onClick={() => setSelectedVariant(variant)}
                         className={`inline-flex items-center gap-2 px-3 py-2 min-h-[40px] border rounded-sm text-xs font-medium transition-colors cursor-pointer ${
                           active
-                            ? 'border-[#141413] bg-white text-[#141413]'
-                            : 'border-[#DCDCD6] bg-transparent text-[#52524D] hover:border-[#8C8B84]'
+                            ? 'border-[#241F19] bg-[#FFFDF8] text-[#231E18]'
+                            : 'border-[#DDD2BE] bg-transparent text-[#5E5448] hover:border-[#9E7835]'
                         }`}
                       >
                         <span
@@ -167,7 +167,7 @@ export function ProductDetailModal({
                         />
                         <span>{variant.name}</span>
                         {variant.priceDelta > 0 && (
-                          <span className="tabular-nums text-[#5C5C57]">
+                          <span className="tabular-nums text-[#7C7062]">
                             +{currencySymbol}
                             {variant.priceDelta}
                           </span>
@@ -180,17 +180,17 @@ export function ProductDetailModal({
 
               {/* Quantity + Primary Buy CTA */}
               <div className="mt-6 flex items-stretch gap-3">
-                <div className="inline-flex items-center border border-[#DCDCD6] bg-white rounded-sm">
+                <div className="inline-flex items-center border border-[#DDD2BE] bg-[#FFFDF8] rounded-sm">
                   <button
                     type="button"
                     disabled={!product.inStock}
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                     aria-label="Decrease quantity"
-                    className="w-10 h-11 flex items-center justify-center text-[#141413] hover:bg-[#EAEAE6] disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                    className="w-10 h-11 flex items-center justify-center text-[#231E18] hover:bg-[#EFE6D6] disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
-                  <span className="w-9 text-center text-sm font-medium tabular-nums text-[#141413]">
+                  <span className="w-9 text-center text-sm font-medium tabular-nums text-[#231E18]">
                     {quantity}
                   </span>
                   <button
@@ -198,7 +198,7 @@ export function ProductDetailModal({
                     disabled={!product.inStock}
                     onClick={() => setQuantity((q) => Math.min(10, q + 1))}
                     aria-label="Increase quantity"
-                    className="w-10 h-11 flex items-center justify-center text-[#141413] hover:bg-[#EAEAE6] disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                    className="w-10 h-11 flex items-center justify-center text-[#231E18] hover:bg-[#EFE6D6] disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -208,13 +208,13 @@ export function ProductDetailModal({
                   type="button"
                   disabled={!product.inStock}
                   onClick={handleAdd}
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] bg-[#1E3A2F] hover:bg-[#162C23] disabled:bg-[#C6C6BF] disabled:text-[#52524D] text-white text-sm font-medium rounded-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] bg-[#241F19] hover:bg-[#15120E] disabled:bg-[#D5C9B6] disabled:text-[#5E5448] text-white text-sm font-medium rounded-full transition-colors cursor-pointer disabled:cursor-not-allowed"
                 >
                   {!product.inStock ? (
                     <span>Out of Stock</span>
                   ) : addedFeedback ? (
                     <>
-                      <Check className="w-4 h-4" />
+                      <Check className="w-4 h-4 text-[#D8B467]" />
                       <span>Added to Bag</span>
                     </>
                   ) : (
@@ -230,11 +230,11 @@ export function ProductDetailModal({
                   onClick={() => onToggleSave(product.id)}
                   aria-label={isSaved ? 'Remove from saved' : 'Save piece'}
                   aria-pressed={isSaved}
-                  className="w-11 h-11 flex items-center justify-center border border-[#DCDCD6] bg-white hover:border-[#141413] rounded-sm transition-colors cursor-pointer shrink-0"
+                  className="w-11 h-11 flex items-center justify-center border border-[#DDD2BE] bg-[#FFFDF8] hover:border-[#241F19] rounded-sm transition-colors cursor-pointer shrink-0"
                 >
                   <Heart
                     className={`w-4 h-4 ${
-                      isSaved ? 'fill-[#1E3A2F] text-[#1E3A2F]' : 'text-[#52524D]'
+                      isSaved ? 'fill-[#9E7835] text-[#9E7835]' : 'text-[#5E5448]'
                     }`}
                   />
                 </button>
@@ -242,14 +242,14 @@ export function ProductDetailModal({
             </div>
 
             {/* Craft & Care Notes */}
-            <div className="mt-8 pt-6 border-t border-[#E4E4E0] space-y-4 text-xs leading-relaxed">
+            <div className="mt-8 pt-6 border-t border-[#E5DCCB] space-y-4 text-xs leading-relaxed">
               <div>
-                <h3 className="font-semibold text-[#141413]">Craft &amp; Provenance</h3>
-                <p className="mt-1 text-[#52524D]">{product.craftNotes}</p>
+                <h3 className="font-semibold text-[#231E18]">Craft &amp; Provenance</h3>
+                <p className="mt-1 text-[#5E5448]">{product.craftNotes}</p>
               </div>
               <div>
-                <h3 className="font-semibold text-[#141413]">Care Instructions</h3>
-                <p className="mt-1 text-[#52524D]">{product.careInstructions}</p>
+                <h3 className="font-semibold text-[#231E18]">Care Instructions</h3>
+                <p className="mt-1 text-[#5E5448]">{product.careInstructions}</p>
               </div>
             </div>
           </div>

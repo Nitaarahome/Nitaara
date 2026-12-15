@@ -59,7 +59,7 @@ export function ProductCard({
           }
         }}
         aria-label={`View details for ${product.name}`}
-        className="relative aspect-[4/3] w-full bg-[#EAEAE6] overflow-hidden rounded-sm cursor-pointer transition-transform duration-200 ease-out group-hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A2F]"
+        className="relative aspect-[4/3] w-full bg-[#EFE6D6] border border-[#E5DCCB] overflow-hidden rounded-sm cursor-pointer transition-transform duration-200 ease-out group-hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9E7835]"
       >
         <ProductVisual
           product={product}
@@ -75,11 +75,11 @@ export function ProductCard({
           onClick={handleToggleSave}
           aria-label={isSaved ? `Remove ${product.name} from saved items` : `Save ${product.name}`}
           aria-pressed={isSaved}
-          className="absolute top-3 right-3 w-10 h-10 flex items-center justify-center bg-[#F7F7F5]/90 hover:bg-white text-[#141413] rounded-sm transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A2F]"
+          className="absolute top-3 right-3 w-10 h-10 flex items-center justify-center bg-[#FFFDF8]/90 hover:bg-[#FFFDF8] border border-[#E5DCCB] text-[#231E18] rounded-full transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9E7835]"
         >
           <Heart
             className={`w-4 h-4 transition-colors ${
-              isSaved ? 'fill-[#1E3A2F] text-[#1E3A2F]' : 'text-[#52524D]'
+              isSaved ? 'fill-[#9E7835] text-[#9E7835]' : 'text-[#5E5448]'
             }`}
             aria-hidden="true"
           />
@@ -91,7 +91,7 @@ export function ProductCard({
             type="button"
             onClick={handleQuickAdd}
             aria-label={`Add ${product.name} to bag`}
-            className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] bg-[#141413]/90 hover:bg-[#1E3A2F] text-white text-xs font-medium rounded-sm transition-all duration-150 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 cursor-pointer whitespace-nowrap"
+            className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] bg-[#241F19]/92 hover:bg-[#9E7835] text-white text-xs font-medium rounded-full transition-all duration-150 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 cursor-pointer whitespace-nowrap"
           >
             {justAdded ? (
               <>
@@ -106,7 +106,7 @@ export function ProductCard({
             )}
           </button>
         ) : (
-          <span className="absolute bottom-3 right-3 px-3 py-1.5 bg-[#141413]/80 text-white text-xs font-medium rounded-sm whitespace-nowrap">
+          <span className="absolute bottom-3 right-3 px-3 py-1.5 bg-[#241F19]/85 text-white text-xs font-medium rounded-full whitespace-nowrap">
             Out of Stock
           </span>
         )}
@@ -115,7 +115,7 @@ export function ProductCard({
       {/* Clean Unboxed Metadata */}
       <div className="pt-3.5 flex flex-col flex-1 justify-between">
         <div>
-          <div className="flex items-center justify-between gap-2 text-xs text-[#5C5C57]">
+          <div className="flex items-center justify-between gap-2 text-xs text-[#7C7062]">
             <span className="truncate">
               {product.category} · {product.material}
             </span>
@@ -123,22 +123,22 @@ export function ProductCard({
               <span className="shrink-0 text-[#8A3B2E] font-medium">Out of Stock</span>
             ) : (
               product.availability === 'Limited Run' && (
-                <span className="shrink-0 text-[#1E3A2F] font-medium">Limited Run</span>
+                <span className="shrink-0 text-[#9E7835] font-medium">Limited Run</span>
               )
             )}
           </div>
 
           <div className="mt-1.5 flex items-baseline justify-between gap-4">
-            <h3 className="text-base font-semibold text-[#141413] leading-snug">
+            <h3 className="text-base font-semibold text-[#231E18] leading-snug">
               <button
                 type="button"
                 onClick={() => onOpenDetail(product, selectedVariant)}
-                className="text-left hover:text-[#1E3A2F] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3A2F]"
+                className="text-left hover:text-[#9E7835] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9E7835]"
               >
                 {product.name}
               </button>
             </h3>
-            <span className="text-[15px] font-medium text-[#141413] tabular-nums shrink-0">
+            <span className="text-[15px] font-medium text-[#231E18] tabular-nums shrink-0">
               {currencySymbol}
               {effectivePrice}
             </span>
@@ -159,7 +159,7 @@ export function ProductCard({
                   aria-label={`Select finish ${variant.name}`}
                   aria-pressed={active}
                   className={`w-5 h-5 rounded-full border transition-transform cursor-pointer flex items-center justify-center ${
-                    active ? 'border-[#141413] scale-105' : 'border-[#D4D3CC] hover:border-[#8C8B84]'
+                    active ? 'border-[#241F19] scale-105' : 'border-[#DDD2BE] hover:border-[#9E7835]'
                   }`}
                 >
                   <span
@@ -169,7 +169,7 @@ export function ProductCard({
                 </button>
               );
             })}
-            <span className="text-xs text-[#5C5C57] truncate max-w-[160px]">
+            <span className="text-xs text-[#7C7062] truncate max-w-[160px]">
               {selectedVariant.name}
             </span>
           </div>

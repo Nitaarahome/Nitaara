@@ -38,6 +38,7 @@ export interface UpiSettings {
   payeeName: string;
   currencySymbol: '₹' | '$';
   whatsappNumber: string;
+  instagramUrl?: string;
 }
 
 export const DEFAULT_UPI_SETTINGS: UpiSettings = {
@@ -45,11 +46,10 @@ export const DEFAULT_UPI_SETTINGS: UpiSettings = {
   payeeName: 'nitaara Home Atelier',
   currencySymbol: '₹',
   whatsappNumber: '919876543210',
+  instagramUrl: '',
 };
 
 export const BRAND_LOGO_URL = '/assets/aistudio/Screenshot_20261205_033443_Gallery_ee4b380b.jpg';
-export const WEBSITE_DOMAIN = 'nitaara.com';
-export const WEBSITE_URL = 'https://nitaara.com';
 export const HERO_IMAGE_URL = '/src/assets/images/hero_nitaara_living_1797292351580.jpg';
 
 export const PRODUCTS: Product[] = [

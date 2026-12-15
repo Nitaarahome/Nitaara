@@ -1,8 +1,10 @@
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AdminPanel } from './components/AdminPanel';
 import { CatalogSection, type CategoryFilter } from './components/CatalogSection';
 import { CartDrawer, type BagItem, type OrderReceipt } from './components/CartDrawer';
+import { ConnectSocial } from './components/ConnectSocial';
 import { CraftStory } from './components/CraftStory';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
@@ -18,6 +20,22 @@ import {
   type ProductVariant,
   type UpiSettings,
 } from './data/catalog';
+import {
+  addCategoryToCloud,
+  auth,
+  checkIsUserAdmin,
+  deleteCategoryFromCloud,
+  deleteProductFromCloud,
+  publishCatalogSnapshotToCloud,
+  saveProductToCloud,
+  saveStoreSettingsToCloud,
+  signInAdminWithGoogle,
+  signOutAdmin,
+  subscribeToCategories,
+  subscribeToProducts,
+  subscribeToStoreSettings,
+  toggleProductStockInCloud,
+} from './lib/firebase';
 
 const CATALOG_STORAGE_KEY = 'nitaara_catalog_v1';
 const CATEGORIES_STORAGE_KEY = 'nitaara_categories_v1';
@@ -65,6 +83,13 @@ export default function App() {
   const [isBagOpen, setIsBagOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
 
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [isAdminUser, setIsAdminUser] = useState(false);
+  const [hasCloudProducts, setHasCloudProducts] = useState(false);
+  const [hasCloudCategories, setHasCloudCategories] = useState(false);
+  const [hasCloudSettings, setHasCloudSettings] = useState(false);
+
   const [detailState, setDetailState] = useState<{
     product: Product;
     variant: ProductVariant;
@@ -107,6 +132,7 @@ export default function App() {
           payeeName: parsed.payeeName || DEFAULT_UPI_SETTINGS.payeeName,
           currencySymbol: parsed.currencySymbol === '$' ? '$' : '₹',
           whatsappNumber: parsed.whatsappNumber || DEFAULT_UPI_SETTINGS.whatsappNumber,
+          instagramUrl: parsed.instagramUrl || '',
         };
       }
     } catch {
@@ -114,6 +140,58 @@ export default function App() {
     }
     return DEFAULT_UPI_SETTINGS;
   });
+
+  // Track Firebase Auth readiness and admin role
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setIsAdminUser(false);
+        return;
+      }
+      void checkIsUserAdmin(user)
+        .then((allowed) => setIsAdminUser(allowed))
+        .catch(() => setIsAdminUser(false));
+    });
+    return unsubscribe;
+  }, []);
+
+  // Subscribe to public Firestore storefront collections so updates sync live to all visitors
+  useEffect(() => {
+    const unsubProducts = subscribeToProducts((cloudProducts) => {
+      if (cloudProducts.length > 0) {
+        setHasCloudProducts(true);
+        setProducts(cloudProducts);
+      } else {
+        setHasCloudProducts(false);
+      }
+    });
+
+    const unsubCategories = subscribeToCategories((cloudCategories) => {
+      if (cloudCategories.length > 0) {
+        setHasCloudCategories(true);
+        setCategories(cloudCategories);
+      } else {
+        setHasCloudCategories(false);
+      }
+    });
+
+    const unsubSettings = subscribeToStoreSettings((cloudSettings) => {
+      if (cloudSettings) {
+        setHasCloudSettings(true);
+        setUpiSettings(cloudSettings);
+      } else {
+        setHasCloudSettings(false);
+      }
+    });
+
+    return () => {
+      unsubProducts();
+      unsubCategories();
+      unsubSettings();
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -214,14 +292,19 @@ export default function App() {
     }
   };
 
-  const handleAddProduct = (newProduct: Product) => {
-    setProducts((prev) => [newProduct, ...prev]);
+  const handleAddProduct = async (newProduct: Product) => {
+    const nextProducts = [newProduct, ...products];
+    setProducts(nextProducts);
+    if (!hasCloudProducts) {
+      await publishCatalogSnapshotToCloud(nextProducts, categories, upiSettings);
+    } else {
+      await saveProductToCloud(newProduct);
+    }
   };
 
-  const handleUpdateProduct = (updatedProduct: Product) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === updatedProduct.id ? updatedProduct : p)),
-    );
+  const handleUpdateProduct = async (updatedProduct: Product) => {
+    const nextProducts = products.map((p) => (p.id === updatedProduct.id ? updatedProduct : p));
+    setProducts(nextProducts);
     setDetailState((prev) =>
       prev && prev.product.id === updatedProduct.id
         ? {
@@ -232,54 +315,102 @@ export default function App() {
           }
         : prev,
     );
-  };
-
-  const handleToggleStock = (productId: string) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === productId ? { ...p, inStock: !p.inStock } : p)),
-    );
-  };
-
-  const handleDeleteProduct = (productId: string) => {
-    setProducts((prev) => prev.filter((p) => p.id !== productId));
-    setBagItems((prev) => prev.filter((i) => i.productId !== productId));
-    setSavedIds((prev) => prev.filter((id) => id !== productId));
-  };
-
-  const handleResetCatalog = () => {
-    setProducts(PRODUCTS);
-  };
-
-  const handleAddCategory = (name: string) => {
-    setCategories((prev) =>
-      prev.some((c) => c.toLowerCase() === name.toLowerCase()) ? prev : [...prev, name],
-    );
-  };
-
-  const handleDeleteCategory = (name: string) => {
-    const remaining = categories.filter((c) => c !== name);
-    if (remaining.length === 0) return;
-    const fallback = remaining[0];
-    setCategories(remaining);
-    setProducts((prev) =>
-      prev.map((p) => (p.category === name ? { ...p, category: fallback } : p)),
-    );
-    if (activeCategory === name) {
-      setActiveCategory('All');
+    if (!hasCloudProducts) {
+      await publishCatalogSnapshotToCloud(nextProducts, categories, upiSettings);
+    } else {
+      await saveProductToCloud(updatedProduct);
     }
   };
 
-  const handleImportCatalog = (imported: Product[]) => {
-    setProducts(imported);
-    setCategories((prev) => {
-      const merged = [...prev];
-      for (const item of imported) {
-        if (item.category && !merged.some((c) => c.toLowerCase() === item.category.toLowerCase())) {
-          merged.push(item.category);
-        }
+  const handleToggleStock = async (productId: string) => {
+    const target = products.find((p) => p.id === productId);
+    if (!target) return;
+    const nextProducts = products.map((p) =>
+      p.id === productId ? { ...p, inStock: !p.inStock } : p,
+    );
+    setProducts(nextProducts);
+    if (!hasCloudProducts) {
+      await publishCatalogSnapshotToCloud(nextProducts, categories, upiSettings);
+    } else {
+      await toggleProductStockInCloud(target);
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    const nextProducts = products.filter((p) => p.id !== productId);
+    setProducts(nextProducts);
+    setBagItems((prev) => prev.filter((i) => i.productId !== productId));
+    setSavedIds((prev) => prev.filter((id) => id !== productId));
+    if (!hasCloudProducts) {
+      await publishCatalogSnapshotToCloud(nextProducts, categories, upiSettings);
+    } else {
+      await deleteProductFromCloud(productId);
+    }
+  };
+
+  const handleResetCatalog = async () => {
+    setProducts(PRODUCTS);
+    setCategories(DEFAULT_CATEGORIES);
+    await publishCatalogSnapshotToCloud(PRODUCTS, DEFAULT_CATEGORIES, upiSettings);
+  };
+
+  const handleAddCategory = async (name: string) => {
+    if (categories.some((c) => c.toLowerCase() === name.toLowerCase())) return;
+    const nextCategories = [...categories, name];
+    setCategories(nextCategories);
+    if (!hasCloudCategories) {
+      await publishCatalogSnapshotToCloud(products, nextCategories, upiSettings);
+    } else {
+      await addCategoryToCloud(name, nextCategories.length - 1);
+    }
+  };
+
+  const handleDeleteCategory = async (name: string) => {
+    const remaining = categories.filter((c) => c !== name);
+    if (remaining.length === 0) return;
+    const fallback = remaining[0];
+    const affectedProducts = products.filter((p) => p.category === name);
+    const nextProducts = products.map((p) =>
+      p.category === name ? { ...p, category: fallback } : p,
+    );
+    setCategories(remaining);
+    setProducts(nextProducts);
+    if (activeCategory === name) {
+      setActiveCategory('All');
+    }
+    if (!hasCloudCategories) {
+      await publishCatalogSnapshotToCloud(nextProducts, remaining, upiSettings);
+    } else {
+      await deleteCategoryFromCloud(name, fallback, affectedProducts);
+    }
+  };
+
+  const handleImportCatalog = async (imported: Product[]) => {
+    const mergedCategories = [...categories];
+    for (const item of imported) {
+      if (
+        item.category &&
+        !mergedCategories.some((c) => c.toLowerCase() === item.category.toLowerCase())
+      ) {
+        mergedCategories.push(item.category);
       }
-      return merged;
-    });
+    }
+    setProducts(imported);
+    setCategories(mergedCategories);
+    await publishCatalogSnapshotToCloud(imported, mergedCategories, upiSettings);
+  };
+
+  const handleSaveUpiSettings = async (settings: UpiSettings) => {
+    setUpiSettings(settings);
+    if (!hasCloudSettings && !hasCloudProducts) {
+      await publishCatalogSnapshotToCloud(products, categories, settings);
+    } else {
+      await saveStoreSettingsToCloud(settings);
+    }
+  };
+
+  const handlePublishCurrentToCloud = async () => {
+    await publishCatalogSnapshotToCloud(products, categories, upiSettings);
   };
 
   const scrollToSection = (id: string) => {
@@ -290,13 +421,13 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F7F5] text-[#141413]">
+    <div className="min-h-screen flex flex-col bg-[#FAF6EE] text-[#231E18]">
       {/* Slim dismissible announcement strip */}
       {showPromoBanner && (
-        <div className="h-9 bg-[#1E3A2F] text-white px-5 flex items-center justify-between text-xs">
+        <div className="h-9 bg-[#241F19] text-[#FAF6EE] px-5 flex items-center justify-between text-xs">
           <span className="mx-auto truncate">
-            Complimentary carbon-neutral delivery on orders over {upiSettings.currencySymbol}
-            {FREE_SHIPPING_THRESHOLD} · UPI accepted at nitaara.com
+            Free shipping on orders {upiSettings.currencySymbol}
+            {FREE_SHIPPING_THRESHOLD}+ · Prepaid UPI Only
           </span>
           <button
             type="button"
@@ -336,10 +467,13 @@ export default function App() {
         />
 
         <CraftStory />
+
+        <ConnectSocial instagramUrl={upiSettings.instagramUrl} />
       </main>
 
       <Footer
         categories={categories}
+        instagramUrl={upiSettings.instagramUrl}
         onSelectCategory={(cat) => setActiveCategory(cat)}
         onOpenBag={() => setIsBagOpen(true)}
         onOpenAdmin={() => setIsAdminOpen(true)}
@@ -372,6 +506,13 @@ export default function App() {
         products={products}
         categories={categories}
         upiSettings={upiSettings}
+        authReady={authReady}
+        authUser={authUser}
+        isAdminUser={isAdminUser}
+        hasCloudCatalog={hasCloudProducts && hasCloudCategories}
+        onSignIn={signInAdminWithGoogle}
+        onSignOut={signOutAdmin}
+        onPublishToCloud={handlePublishCurrentToCloud}
         onClose={() => setIsAdminOpen(false)}
         onAddProduct={handleAddProduct}
         onUpdateProduct={handleUpdateProduct}
@@ -381,7 +522,7 @@ export default function App() {
         onDeleteCategory={handleDeleteCategory}
         onImportCatalog={handleImportCatalog}
         onResetCatalog={handleResetCatalog}
-        onSaveUpiSettings={(settings) => setUpiSettings(settings)}
+        onSaveUpiSettings={handleSaveUpiSettings}
       />
     </div>
   );

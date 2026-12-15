@@ -1,0 +1,119 @@
+{
+  "entities": {
+    "ProductVariant": {
+      "title": "ProductVariant",
+      "description": "Finish or material variant for a storefront product",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "swatchHex": { "type": "string", "minLength": 4, "maxLength": 20, "pattern": "^#[0-9A-Fa-f]{3,8}$" },
+        "priceDelta": { "type": "number" }
+      },
+      "required": ["id", "name", "swatchHex", "priceDelta"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Home decor catalog item displayed on the nitaara storefront",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "material": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "price": { "type": "number" },
+        "inStock": { "type": "boolean" },
+        "availability": { "type": "string", "enum": ["In Stock", "Limited Run"] },
+        "dimensions": { "type": "string", "maxLength": 120 },
+        "weight": { "type": "string", "maxLength": 60 },
+        "room": { "type": "string", "maxLength": 100 },
+        "imageUrl": { "type": "string", "maxLength": 350000 },
+        "svgStudioId": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "craftNotes": { "type": "string", "maxLength": 1500 },
+        "careInstructions": { "type": "string", "maxLength": 1500 },
+        "variants": { "type": "array", "description": "Bounded list of 1 to 10 product variants" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": [
+        "id",
+        "slug",
+        "name",
+        "category",
+        "material",
+        "price",
+        "inStock",
+        "availability",
+        "dimensions",
+        "weight",
+        "room",
+        "description",
+        "craftNotes",
+        "careInstructions",
+        "variants",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Storefront collection category",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["name", "order", "createdAt", "updatedBy"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Public storefront payment, WhatsApp confirmation, and social media settings",
+      "type": "object",
+      "properties": {
+        "upiId": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "payeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "currencySymbol": { "type": "string", "enum": ["₹", "$"] },
+        "whatsappNumber": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "instagramUrl": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["upiId", "payeeName", "currencySymbol", "whatsappNumber", "updatedAt", "updatedBy"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Delegated store administrator entry keyed by Firebase Auth UID",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Publicly readable catalog products; writes strictly limited to verified store administrators."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Publicly readable collection categories; writes strictly limited to verified store administrators."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Store configuration document (store) for UPI ID, payee name, currency, and WhatsApp number."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role documents readable by the owner or user themselves; writable only by the primary store owner."
+    }
+  }
+}
