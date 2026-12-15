@@ -7,12 +7,13 @@ import {
 } from '../data/catalog';
 
 interface FooterProps {
+  categories: ProductCategory[];
   onSelectCategory: (cat: 'All' | ProductCategory) => void;
   onOpenBag: () => void;
   onOpenAdmin: () => void;
 }
 
-export function Footer({ onSelectCategory, onOpenBag, onOpenAdmin }: FooterProps) {
+export function Footer({ categories, onSelectCategory, onOpenBag, onOpenAdmin }: FooterProps) {
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
 
@@ -93,33 +94,17 @@ export function Footer({ onSelectCategory, onOpenBag, onOpenAdmin }: FooterProps
                   All Objects
                 </button>
               </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => handleCategoryClick('Lighting')}
-                  className="hover:text-[#141413] transition-colors cursor-pointer"
-                >
-                  Lighting
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => handleCategoryClick('Ceramics & Stone')}
-                  className="hover:text-[#141413] transition-colors cursor-pointer"
-                >
-                  Ceramics &amp; Stone
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => handleCategoryClick('Objects & Textiles')}
-                  className="hover:text-[#141413] transition-colors cursor-pointer"
-                >
-                  Objects &amp; Textiles
-                </button>
-              </li>
+              {categories.map((category) => (
+                <li key={category}>
+                  <button
+                    type="button"
+                    onClick={() => handleCategoryClick(category)}
+                    className="hover:text-[#141413] transition-colors cursor-pointer"
+                  >
+                    {category}
+                  </button>
+                </li>
+              ))}
             </ul>
           </div>
 

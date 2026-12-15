@@ -1,4 +1,10 @@
-export type ProductCategory = 'Lighting' | 'Ceramics & Stone' | 'Objects & Textiles';
+export type ProductCategory = string;
+
+export const DEFAULT_CATEGORIES: ProductCategory[] = [
+  'Lighting',
+  'Ceramics & Stone',
+  'Objects & Textiles',
+];
 
 export interface ProductVariant {
   id: string;
@@ -31,12 +37,14 @@ export interface UpiSettings {
   upiId: string;
   payeeName: string;
   currencySymbol: '₹' | '$';
+  whatsappNumber: string;
 }
 
 export const DEFAULT_UPI_SETTINGS: UpiSettings = {
   upiId: 'nitaara@upi',
   payeeName: 'nitaara Home Atelier',
   currencySymbol: '₹',
+  whatsappNumber: '919876543210',
 };
 
 export const BRAND_LOGO_URL = '/assets/aistudio/Screenshot_20261205_033443_Gallery_ee4b380b.jpg';

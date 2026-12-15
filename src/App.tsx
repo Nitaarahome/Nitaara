@@ -9,15 +9,18 @@ import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import {
+  DEFAULT_CATEGORIES,
   DEFAULT_UPI_SETTINGS,
   FREE_SHIPPING_THRESHOLD,
   PRODUCTS,
   type Product,
+  type ProductCategory,
   type ProductVariant,
   type UpiSettings,
 } from './data/catalog';
 
 const CATALOG_STORAGE_KEY = 'nitaara_catalog_v1';
+const CATEGORIES_STORAGE_KEY = 'nitaara_categories_v1';
 const BAG_STORAGE_KEY = 'nitaara_bag_v1';
 const SAVED_STORAGE_KEY = 'nitaara_saved_v1';
 const ORDER_STORAGE_KEY = 'nitaara_last_order_v1';
@@ -40,6 +43,21 @@ export default function App() {
       // Fall back to default catalog
     }
     return PRODUCTS;
+  });
+
+  const [categories, setCategories] = useState<ProductCategory[]>(() => {
+    try {
+      const raw = localStorage.getItem(CATEGORIES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.filter((c): c is string => typeof c === 'string' && c.trim().length > 0);
+        }
+      }
+    } catch {
+      // Fall back to default categories
+    }
+    return DEFAULT_CATEGORIES;
   });
 
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>('All');
@@ -88,6 +106,7 @@ export default function App() {
           upiId: parsed.upiId || DEFAULT_UPI_SETTINGS.upiId,
           payeeName: parsed.payeeName || DEFAULT_UPI_SETTINGS.payeeName,
           currencySymbol: parsed.currencySymbol === '$' ? '$' : '₹',
+          whatsappNumber: parsed.whatsappNumber || DEFAULT_UPI_SETTINGS.whatsappNumber,
         };
       }
     } catch {
@@ -103,6 +122,14 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [products]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(categories));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [categories]);
 
   useEffect(() => {
     try {
@@ -223,6 +250,38 @@ export default function App() {
     setProducts(PRODUCTS);
   };
 
+  const handleAddCategory = (name: string) => {
+    setCategories((prev) =>
+      prev.some((c) => c.toLowerCase() === name.toLowerCase()) ? prev : [...prev, name],
+    );
+  };
+
+  const handleDeleteCategory = (name: string) => {
+    const remaining = categories.filter((c) => c !== name);
+    if (remaining.length === 0) return;
+    const fallback = remaining[0];
+    setCategories(remaining);
+    setProducts((prev) =>
+      prev.map((p) => (p.category === name ? { ...p, category: fallback } : p)),
+    );
+    if (activeCategory === name) {
+      setActiveCategory('All');
+    }
+  };
+
+  const handleImportCatalog = (imported: Product[]) => {
+    setProducts(imported);
+    setCategories((prev) => {
+      const merged = [...prev];
+      for (const item of imported) {
+        if (item.category && !merged.some((c) => c.toLowerCase() === item.category.toLowerCase())) {
+          merged.push(item.category);
+        }
+      }
+      return merged;
+    });
+  };
+
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
     if (el) {
@@ -266,6 +325,7 @@ export default function App() {
 
         <CatalogSection
           products={products}
+          categories={categories}
           currencySymbol={upiSettings.currencySymbol}
           activeCategory={activeCategory}
           onCategoryChange={setActiveCategory}
@@ -279,6 +339,7 @@ export default function App() {
       </main>
 
       <Footer
+        categories={categories}
         onSelectCategory={(cat) => setActiveCategory(cat)}
         onOpenBag={() => setIsBagOpen(true)}
         onOpenAdmin={() => setIsAdminOpen(true)}
@@ -309,13 +370,16 @@ export default function App() {
       <AdminPanel
         isOpen={isAdminOpen}
         products={products}
+        categories={categories}
         upiSettings={upiSettings}
         onClose={() => setIsAdminOpen(false)}
         onAddProduct={handleAddProduct}
         onUpdateProduct={handleUpdateProduct}
         onToggleStock={handleToggleStock}
         onDeleteProduct={handleDeleteProduct}
-        onImportCatalog={(imported) => setProducts(imported)}
+        onAddCategory={handleAddCategory}
+        onDeleteCategory={handleDeleteCategory}
+        onImportCatalog={handleImportCatalog}
         onResetCatalog={handleResetCatalog}
         onSaveUpiSettings={(settings) => setUpiSettings(settings)}
       />

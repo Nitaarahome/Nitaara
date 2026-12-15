@@ -8,6 +8,7 @@ export type SortOption = 'featured' | 'price-asc' | 'price-desc';
 
 interface CatalogSectionProps {
   products: Product[];
+  categories: ProductCategory[];
   currencySymbol: '₹' | '$';
   activeCategory: CategoryFilter;
   onCategoryChange: (cat: CategoryFilter) => void;
@@ -17,16 +18,9 @@ interface CatalogSectionProps {
   onQuickAdd: (product: Product, variant: ProductVariant) => void;
 }
 
-const CATEGORIES: CategoryFilter[] = [
-  'All',
-  'Lighting',
-  'Ceramics & Stone',
-  'Objects & Textiles',
-  'Saved',
-];
-
 export function CatalogSection({
   products,
+  categories,
   currencySymbol,
   activeCategory,
   onCategoryChange,
@@ -35,6 +29,10 @@ export function CatalogSection({
   onOpenDetail,
   onQuickAdd,
 }: CatalogSectionProps) {
+  const tabCategories = useMemo<CategoryFilter[]>(
+    () => ['All', ...categories, 'Saved'],
+    [categories],
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
 
@@ -97,7 +95,7 @@ export function CatalogSection({
             aria-label="Filter collection by category"
             className="flex items-center gap-1.5 p-1 bg-[#EAEAE6] rounded-sm overflow-x-auto"
           >
-            {CATEGORIES.map((category) => {
+            {tabCategories.map((category) => {
               const isActive = activeCategory === category;
               const label =
                 category === 'Saved' ? `Saved (${savedIds.length})` : category;

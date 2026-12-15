@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  MessageCircle,
   Minus,
   Plus,
   Trash2,
@@ -79,6 +80,7 @@ export function CartDrawer({
   const [postalCode, setPostalCode] = useState('');
   const [upiRef, setUpiRef] = useState('');
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [whatsappOpened, setWhatsappOpened] = useState(false);
   const [formError, setFormError] = useState('');
 
   const cur = upiSettings.currencySymbol;
@@ -122,17 +124,42 @@ export function CartDrawer({
     }
   };
 
+  const buildWhatsAppOrderUrl = (receipt: OrderReceipt) => {
+    const cleanPhone = (upiSettings.whatsappNumber || '919876543210').replace(/[^\d]/g, '');
+    const symbol = receipt.currencySymbol ?? cur;
+    const itemLines = receipt.items
+      .map((i) => `- ${i.quantity}x ${i.name} (${i.variantName}) - ${symbol}${i.unitPrice * i.quantity}`)
+      .join('\n');
+    const message = [
+      `Hello nitaara, I have placed order #${receipt.orderNumber} and paid ${symbol}${receipt.total} via UPI.`,
+      ``,
+      `Items:`,
+      itemLines,
+      ``,
+      `Name: ${receipt.customerName}`,
+      `Phone: ${receipt.phone}`,
+      `Address: ${receipt.address}, ${receipt.postalCode}`,
+      receipt.upiRef ? `UPI Ref / UTR: ${receipt.upiRef}` : '',
+      ``,
+      `Attaching my UPI payment screenshot below to confirm my order.`,
+    ]
+      .filter((line) => line !== undefined)
+      .join('\n');
+    return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
+  };
+
   const handleCheckoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !email.trim() || !phone.trim() || !address.trim() || !postalCode.trim()) {
       setFormError('Please complete all delivery and contact fields before placing your order.');
       return;
     }
-    if (upiRef.trim().length < 6) {
-      setFormError('Please enter your UPI Transaction / UTR Reference number after completing payment.');
+    if (!upiRef.trim()) {
+      setFormError('Please complete your UPI payment and enter your UPI Transaction / UTR Ref ID (mandatory).');
       return;
     }
     setFormError('');
+    setWhatsappOpened(false);
     const orderNum = `NT-${Math.floor(1000 + Math.random() * 9000)}`;
     const receipt: OrderReceipt = {
       orderNumber: orderNum,
@@ -147,13 +174,38 @@ export function CartDrawer({
       address: address.trim(),
       postalCode: postalCode.trim(),
       paymentMethod: 'upi',
-      upiRef: upiRef.trim(),
+      upiRef: upiRef.trim() || undefined,
       currencySymbol: cur,
       items: [...items],
       subtotal,
       shippingFee,
       total,
     };
+
+    try {
+      const formBody = new URLSearchParams({
+        'form-name': 'nitaara-orders',
+        orderNumber: receipt.orderNumber,
+        customerName: receipt.customerName,
+        email: receipt.email,
+        phone: receipt.phone,
+        address: receipt.address,
+        postalCode: receipt.postalCode,
+        upiRef: receipt.upiRef || 'Missing',
+        items: receipt.items
+          .map((i) => `${i.quantity}x ${i.name} (${i.variantName})`)
+          .join(', '),
+        total: `${cur}${receipt.total}`,
+      });
+      void fetch('/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formBody.toString(),
+      }).catch(() => {});
+    } catch {
+      // Ignore offline/non-Netlify form submission
+    }
+
     onPlaceOrder(receipt);
     setUpiRef('');
     setStep('confirmed');
@@ -187,7 +239,7 @@ export function CartDrawer({
             <h2 className="font-serif text-2xl font-normal text-[#141413]">
               {step === 'bag' && 'Shopping Bag'}
               {step === 'checkout' && 'Delivery & UPI Payment'}
-              {step === 'confirmed' && 'Order Confirmed'}
+              {step === 'confirmed' && (whatsappOpened ? 'Order Verification Sent' : 'Send WhatsApp Screenshot')}
             </h2>
           </div>
 
@@ -239,7 +291,7 @@ export function CartDrawer({
                     <div className="mt-10 pt-6 border-t border-[#E4E4E0] text-left">
                       <p className="text-xs font-medium text-[#5C5C57]">Recent Order</p>
                       <p className="mt-1 text-sm font-medium text-[#141413] tabular-nums">
-                        Order #{lastOrder.orderNumber} Confirmed — Preparing Shipment
+                        Order #{lastOrder.orderNumber} — WhatsApp Screenshot Confirmation
                       </p>
                       <p className="mt-1 text-xs text-[#52524D] tabular-nums">
                         {lastOrder.placedAt} · Total {lastOrder.currencySymbol ?? cur}
@@ -250,7 +302,7 @@ export function CartDrawer({
                         onClick={() => setStep('confirmed')}
                         className="mt-3 text-xs font-medium text-[#1E3A2F] underline underline-offset-4 cursor-pointer"
                       >
-                        View Order Receipt
+                        Open Order &amp; Send Screenshot
                       </button>
                     </div>
                   )}
@@ -524,10 +576,10 @@ export function CartDrawer({
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
 
-                  {/* UTR / Transaction ID input */}
+                  {/* Mandatory UTR / Transaction ID input */}
                   <div>
                     <label htmlFor="upi-utr-input" className="block text-xs font-medium text-[#141413] mb-1">
-                      UPI Transaction / UTR Reference ID *
+                      UPI Transaction / UTR Ref ID *
                     </label>
                     <input
                       id="upi-utr-input"
@@ -535,10 +587,14 @@ export function CartDrawer({
                       required
                       value={upiRef}
                       onChange={(e) => setUpiRef(e.target.value)}
-                      placeholder="Enter 12-digit UPI Ref / UTR number"
+                      placeholder="Enter 12-digit UTR / UPI Transaction ID"
                       className="w-full px-3 py-2 min-h-[40px] bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs tabular-nums focus:outline-none focus:border-[#1E3A2F]"
                     />
                   </div>
+
+                  <p className="text-xs text-[#141413] bg-[#EFEFED] border border-[#DCDCD6] p-3 rounded-sm leading-relaxed">
+                    Mandatory step: after paying via UPI, enter your UTR ID above and send your payment screenshot on WhatsApp in the next step to confirm your order.
+                  </p>
                 </div>
               </div>
 
@@ -554,14 +610,14 @@ export function CartDrawer({
                 type="submit"
                 className="w-full py-3 min-h-[44px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-sm font-medium rounded-sm transition-colors cursor-pointer tabular-nums"
               >
-                Confirm UPI Order — {cur}
+                Place Order &amp; Send Screenshot — {cur}
                 {total}
               </button>
             </div>
           </form>
         )}
 
-        {/* Step 3: Order Confirmed Receipt */}
+        {/* Step 3: Mandatory WhatsApp Screenshot Confirmation */}
         {step === 'confirmed' && lastOrder && (
           <div className="flex-1 overflow-y-auto px-6 py-8 flex flex-col justify-between">
             <div className="space-y-6">
@@ -569,16 +625,31 @@ export function CartDrawer({
                 <CheckCircle2 className="w-6 h-6 text-[#1E3A2F] shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
                   <p className="text-xs font-medium text-[#1E3A2F]">
-                    Order #{lastOrder.orderNumber} Confirmed — Preparing Shipment
+                    {whatsappOpened
+                      ? `Order #${lastOrder.orderNumber} — WhatsApp Opened`
+                      : `Order #${lastOrder.orderNumber} Pending — Screenshot Required`}
                   </p>
                   <h3 className="mt-1 font-serif text-2xl text-[#141413]">
                     Thank you, {lastOrder.customerName}
                   </h3>
                   <p className="mt-1.5 text-xs leading-relaxed text-[#52524D]">
-                    A confirmation receipt has been prepared for {lastOrder.email}. Estimated dispatch from nitaara.com within 48 hours.
+                    {whatsappOpened
+                      ? 'Send the attached UPI payment screenshot in your WhatsApp chat so our studio can verify and confirm your order.'
+                      : 'Your order is not confirmed until you send your UPI payment screenshot on WhatsApp. Tap below to open WhatsApp with your pre-filled order details.'}
                   </p>
                 </div>
               </div>
+
+              <a
+                href={buildWhatsAppOrderUrl(lastOrder)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setWhatsappOpened(true)}
+                className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 min-h-[46px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-sm font-medium rounded-sm transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Send Payment Screenshot on WhatsApp (Required)</span>
+              </a>
 
               <div className="border border-[#E4E4E0] bg-white rounded-sm p-5 space-y-4 text-xs">
                 <div className="flex justify-between text-[#5C5C57]">
@@ -588,9 +659,9 @@ export function CartDrawer({
                   </span>
                 </div>
                 <div className="flex justify-between text-[#5C5C57]">
-                  <span>Payment Method</span>
-                  <span className="text-[#141413] font-medium">
-                    UPI ({lastOrder.upiRef ? `Ref ${lastOrder.upiRef}` : 'Verified'})
+                  <span>Payment Verification</span>
+                  <span className="text-[#141413] font-medium tabular-nums">
+                    UPI {lastOrder.upiRef ? `(Ref ${lastOrder.upiRef})` : '· WhatsApp Screenshot'}
                   </span>
                 </div>
 
@@ -618,16 +689,28 @@ export function CartDrawer({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setStep('bag');
-                onClose();
-              }}
-              className="mt-8 w-full py-3 min-h-[44px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-sm font-medium rounded-sm transition-colors cursor-pointer"
-            >
-              Continue Shopping
-            </button>
+            <div className="mt-8 space-y-2">
+              {!whatsappOpened && (
+                <p className="text-center text-xs text-[#5C5C57]">
+                  Tap &ldquo;Send Payment Screenshot on WhatsApp&rdquo; above first to complete your order.
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={!whatsappOpened}
+                onClick={() => {
+                  setStep('bag');
+                  onClose();
+                }}
+                className={`w-full py-3 min-h-[44px] text-sm font-medium rounded-sm transition-colors ${
+                  whatsappOpened
+                    ? 'bg-[#1E3A2F] hover:bg-[#162C23] text-white cursor-pointer'
+                    : 'bg-[#DCDCD6] text-[#6E6E68] cursor-not-allowed'
+                }`}
+              >
+                {whatsappOpened ? 'Done — Continue Shopping' : 'Send WhatsApp Screenshot First'}
+              </button>
+            </div>
           </div>
         )}
       </aside>

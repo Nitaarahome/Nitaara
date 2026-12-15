@@ -6,6 +6,7 @@ import {
   Plus,
   QrCode,
   RotateCcw,
+  Tag,
   Trash2,
   Unlock,
   Upload,
@@ -18,12 +19,15 @@ import { ProductVisual } from './ProductVisual';
 interface AdminPanelProps {
   isOpen: boolean;
   products: Product[];
+  categories: ProductCategory[];
   upiSettings: UpiSettings;
   onClose: () => void;
   onAddProduct: (product: Product) => void;
   onUpdateProduct: (product: Product) => void;
   onToggleStock: (productId: string) => void;
   onDeleteProduct: (productId: string) => void;
+  onAddCategory: (category: string) => void;
+  onDeleteCategory: (category: string) => void;
   onImportCatalog: (products: Product[]) => void;
   onResetCatalog: () => void;
   onSaveUpiSettings: (settings: UpiSettings) => void;
@@ -98,12 +102,15 @@ function resizeImageToDataUrl(file: File, maxDim = 900): Promise<string> {
 export function AdminPanel({
   isOpen,
   products,
+  categories,
   upiSettings,
   onClose,
   onAddProduct,
   onUpdateProduct,
   onToggleStock,
   onDeleteProduct,
+  onAddCategory,
+  onDeleteCategory,
   onImportCatalog,
   onResetCatalog,
   onSaveUpiSettings,
@@ -122,6 +129,12 @@ export function AdminPanel({
   const [newPinInput, setNewPinInput] = useState('');
   const [showUpiSetup, setShowUpiSetup] = useState(false);
   const [upiDraft, setUpiDraft] = useState<UpiSettings>(upiSettings);
+
+  const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [categoryError, setCategoryError] = useState('');
+  const [confirmDeleteCat, setConfirmDeleteCat] = useState<string | null>(null);
+  const [showInlineNewCat, setShowInlineNewCat] = useState(false);
+  const [inlineNewCatInput, setInlineNewCatInput] = useState('');
 
   const [mode, setMode] = useState<'list' | 'form'>('list');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -192,10 +205,43 @@ export function AdminPanel({
     setShowPinSetup(false);
   };
 
+  const tryCreateCategory = (rawName: string): string | null => {
+    const cleaned = rawName.trim().replace(/\s+/g, ' ');
+    if (!cleaned) {
+      setCategoryError('Please enter a category name.');
+      return null;
+    }
+    if (cleaned.toLowerCase() === 'all' || cleaned.toLowerCase() === 'saved') {
+      setCategoryError('"All" and "Saved" are reserved storefront tabs.');
+      return null;
+    }
+    if (categories.some((c) => c.toLowerCase() === cleaned.toLowerCase())) {
+      setCategoryError(`"${cleaned}" already exists.`);
+      return null;
+    }
+    setCategoryError('');
+    onAddCategory(cleaned);
+    flashStatus(`Added category "${cleaned}".`);
+    return cleaned;
+  };
+
+  const handleAddCategorySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const created = tryCreateCategory(newCategoryInput);
+    if (created) {
+      setNewCategoryInput('');
+    }
+  };
+
   const openAddForm = () => {
     setEditingProduct(null);
-    setForm(EMPTY_FORM);
+    setForm({
+      ...EMPTY_FORM,
+      category: categories[0] || 'Ceramics & Stone',
+    });
     setFormError('');
+    setShowInlineNewCat(false);
+    setInlineNewCatInput('');
     setMode('form');
   };
 
@@ -388,7 +434,7 @@ export function AdminPanel({
                   className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] border border-[#DCDCD6] bg-[#F7F7F5] hover:border-[#141413] text-xs font-medium text-[#141413] rounded-sm cursor-pointer"
                 >
                   <QrCode className="w-3.5 h-3.5" />
-                  <span>UPI Settings</span>
+                  <span>UPI &amp; WhatsApp</span>
                 </button>
                 <button
                   type="button"
@@ -452,23 +498,24 @@ export function AdminPanel({
                     upiId: upiDraft.upiId.trim(),
                     payeeName: upiDraft.payeeName.trim() || 'nitaara Home Atelier',
                     currencySymbol: upiDraft.currencySymbol,
+                    whatsappNumber: upiDraft.whatsappNumber.replace(/[^\d]/g, '') || '919876543210',
                   });
                   setShowUpiSetup(false);
-                  flashStatus('UPI payment details updated.');
+                  flashStatus('UPI & WhatsApp settings updated.');
                 }}
                 className="p-4 bg-white border border-[#DCDCD6] rounded-sm space-y-3"
               >
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="text-xs font-semibold text-[#141413] block">
-                      UPI Payment &amp; Currency Settings
+                      UPI Payment, Currency &amp; WhatsApp Confirmation
                     </span>
                     <span className="text-xs text-[#5C5C57]">
-                      Enter your GPay / PhonePe / Paytm / BHIM UPI ID so customers scan and pay you directly.
+                      Customers pay via your UPI ID and send their payment screenshot to your WhatsApp number to confirm orders.
                     </span>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                   <div>
                     <label htmlFor="upi-id-input" className="block text-xs font-medium text-[#141413] mb-1">
                       Merchant UPI ID *
@@ -497,6 +544,22 @@ export function AdminPanel({
                     />
                   </div>
                   <div>
+                    <label htmlFor="whatsapp-number-input" className="block text-xs font-medium text-[#141413] mb-1">
+                      WhatsApp Number *
+                    </label>
+                    <input
+                      id="whatsapp-number-input"
+                      type="tel"
+                      required
+                      value={upiDraft.whatsappNumber}
+                      onChange={(e) =>
+                        setUpiDraft((prev) => ({ ...prev, whatsappNumber: e.target.value }))
+                      }
+                      placeholder="919876543210"
+                      className="w-full px-3 py-2 min-h-[38px] bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs tabular-nums focus:outline-none focus:border-[#1E3A2F]"
+                    />
+                  </div>
+                  <div>
                     <label htmlFor="store-currency-select" className="block text-xs font-medium text-[#141413] mb-1">
                       Store Currency
                     </label>
@@ -519,7 +582,7 @@ export function AdminPanel({
                     type="submit"
                     className="px-4 py-2 min-h-[38px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-xs font-medium rounded-sm cursor-pointer whitespace-nowrap"
                   >
-                    Save UPI Settings
+                    Save Settings
                   </button>
                 </div>
               </form>
@@ -644,6 +707,106 @@ export function AdminPanel({
                     )}
                   </div>
                 </div>
+
+                {/* Category Management Section */}
+                <section
+                  aria-label="Manage Categories"
+                  className="p-4 bg-white border border-[#E4E4E0] rounded-sm space-y-3.5"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Tag className="w-4 h-4 text-[#1E3A2F]" aria-hidden="true" />
+                      <h3 className="text-xs font-semibold text-[#141413] uppercase tracking-wide">
+                        Categories ({categories.length})
+                      </h3>
+                    </div>
+                    <p className="text-xs text-[#5C5C57]">
+                      Added categories appear immediately in storefront filters and product forms.
+                    </p>
+                  </div>
+
+                  <form onSubmit={handleAddCategorySubmit} className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="text"
+                      value={newCategoryInput}
+                      onChange={(e) => {
+                        setNewCategoryInput(e.target.value);
+                        if (categoryError) setCategoryError('');
+                      }}
+                      placeholder="New category name (e.g. Wall Art, Mirrors, Brassware)"
+                      aria-label="New category name"
+                      className="flex-1 px-3 py-2 min-h-[38px] bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs text-[#141413] placeholder:text-[#787872] focus:outline-none focus:border-[#1E3A2F]"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] bg-[#1E3A2F] hover:bg-[#162C23] text-white text-xs font-medium rounded-sm transition-colors cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Category</span>
+                    </button>
+                  </form>
+
+                  {categoryError && (
+                    <p role="alert" className="text-xs text-red-700">
+                      {categoryError}
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap gap-2">
+                    {categories.map((cat) => {
+                      const itemCount = products.filter((p) => p.category === cat).length;
+                      const isConfirming = confirmDeleteCat === cat;
+                      return (
+                        <div
+                          key={cat}
+                          className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#F7F7F5] border border-[#DCDCD6] rounded-sm text-xs text-[#141413]"
+                        >
+                          <span className="font-medium">{cat}</span>
+                          <span className="text-[#5C5C57] tabular-nums">({itemCount})</span>
+                          {categories.length > 1 &&
+                            (isConfirming ? (
+                              <span className="inline-flex items-center gap-1 ml-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onDeleteCategory(cat);
+                                    setConfirmDeleteCat(null);
+                                    flashStatus(`Removed category "${cat}".`);
+                                  }}
+                                  className="px-2 py-0.5 bg-[#8A3B2E] text-white text-[11px] font-medium rounded-sm cursor-pointer"
+                                >
+                                  Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteCat(null)}
+                                  className="px-1.5 py-0.5 text-[11px] text-[#52524D] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (itemCount === 0) {
+                                    onDeleteCategory(cat);
+                                    flashStatus(`Removed category "${cat}".`);
+                                  } else {
+                                    setConfirmDeleteCat(cat);
+                                  }
+                                }}
+                                aria-label={`Remove category ${cat}`}
+                                className="p-0.5 text-[#787872] hover:text-[#8A3B2E] cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
 
                 {/* Product Management Rows */}
                 <div className="space-y-3">
@@ -894,9 +1057,21 @@ export function AdminPanel({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label htmlFor="prod-category" className="block text-xs font-medium text-[#141413] mb-1">
-                          Category
-                        </label>
+                        <div className="flex items-center justify-between mb-1">
+                          <label htmlFor="prod-category" className="block text-xs font-medium text-[#141413]">
+                            Category
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowInlineNewCat((prev) => !prev);
+                              setCategoryError('');
+                            }}
+                            className="text-xs font-medium text-[#1E3A2F] hover:underline underline-offset-2 cursor-pointer"
+                          >
+                            {showInlineNewCat ? 'Close' : '+ New Category'}
+                          </button>
+                        </div>
                         <select
                           id="prod-category"
                           value={form.category}
@@ -908,10 +1083,48 @@ export function AdminPanel({
                           }
                           className="w-full px-3 py-2 min-h-[40px] bg-white border border-[#DCDCD6] rounded-sm text-sm focus:outline-none focus:border-[#1E3A2F]"
                         >
-                          <option value="Lighting">Lighting</option>
-                          <option value="Ceramics & Stone">Ceramics &amp; Stone</option>
-                          <option value="Objects & Textiles">Objects &amp; Textiles</option>
+                          {categories.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
                         </select>
+                        {showInlineNewCat && (
+                          <div className="mt-2 space-y-1.5">
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={inlineNewCatInput}
+                                onChange={(e) => {
+                                  setInlineNewCatInput(e.target.value);
+                                  if (categoryError) setCategoryError('');
+                                }}
+                                placeholder="New category name"
+                                aria-label="New category name"
+                                className="flex-1 px-2.5 py-1.5 min-h-[34px] bg-white border border-[#DCDCD6] rounded-sm text-xs focus:outline-none focus:border-[#1E3A2F]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const created = tryCreateCategory(inlineNewCatInput);
+                                  if (created) {
+                                    setForm((prev) => ({ ...prev, category: created }));
+                                    setInlineNewCatInput('');
+                                    setShowInlineNewCat(false);
+                                  }
+                                }}
+                                className="px-3 py-1.5 min-h-[34px] bg-[#1E3A2F] text-white text-xs font-medium rounded-sm cursor-pointer shrink-0"
+                              >
+                                Add
+                              </button>
+                            </div>
+                            {categoryError && (
+                              <p role="alert" className="text-xs text-red-700">
+                                {categoryError}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div>
