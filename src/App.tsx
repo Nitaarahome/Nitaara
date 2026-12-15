@@ -5,7 +5,6 @@ import { AdminPanel } from './components/AdminPanel';
 import { CatalogSection, type CategoryFilter } from './components/CatalogSection';
 import { CartDrawer, type BagItem, type OrderReceipt } from './components/CartDrawer';
 import { ConnectSocial } from './components/ConnectSocial';
-import { CraftStory } from './components/CraftStory';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
@@ -451,7 +450,6 @@ export default function App() {
         <Hero
           currencySymbol={upiSettings.currencySymbol}
           onExplore={() => scrollToSection('collection')}
-          onViewCraft={() => scrollToSection('craftsmanship')}
         />
 
         <CatalogSection
@@ -465,8 +463,6 @@ export default function App() {
           onOpenDetail={(product, variant) => setDetailState({ product, variant })}
           onQuickAdd={(product, variant) => handleAddToBag(product, variant, 1)}
         />
-
-        <CraftStory />
 
         <ConnectSocial instagramUrl={upiSettings.instagramUrl} />
       </main>

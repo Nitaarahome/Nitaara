@@ -8,10 +8,9 @@ import {
 interface HeroProps {
   currencySymbol: '₹' | '$';
   onExplore: () => void;
-  onViewCraft: () => void;
 }
 
-export function Hero({ currencySymbol, onExplore, onViewCraft }: HeroProps) {
+export function Hero({ currencySymbol, onExplore }: HeroProps) {
   return (
     <section
       id="top"
@@ -46,14 +45,6 @@ export function Hero({ currencySymbol, onExplore, onViewCraft }: HeroProps) {
                 >
                   <span>Shop Collection</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onViewCraft}
-                  className="py-2.5 text-sm font-medium text-[#231E18] hover:text-[#9E7835] underline underline-offset-4 decoration-[#DDD2BE] hover:decoration-[#9E7835] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Material Provenance
                 </button>
               </div>
 

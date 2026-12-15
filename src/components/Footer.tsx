@@ -138,11 +138,6 @@ export function Footer({
                 </button>
               </li>
               <li>
-                <a href="#craftsmanship" className="hover:text-[#9E7835] transition-colors">
-                  Material Care
-                </a>
-              </li>
-              <li>
                 <button
                   type="button"
                   onClick={onOpenAdmin}
