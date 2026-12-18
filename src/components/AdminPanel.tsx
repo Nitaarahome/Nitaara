@@ -53,7 +53,6 @@ interface FormState {
   inStock: boolean;
   availability: 'In Stock' | 'Limited Run';
   dimensions: string;
-  weight: string;
   room: string;
   imageUrl: string;
   description: string;
@@ -70,7 +69,6 @@ const EMPTY_FORM: FormState = {
   inStock: true,
   availability: 'In Stock',
   dimensions: '',
-  weight: '',
   room: 'Living Room',
   imageUrl: '',
   description: '',
@@ -318,7 +316,6 @@ export function AdminPanel({
       inStock: product.inStock,
       availability: product.availability,
       dimensions: product.dimensions,
-      weight: product.weight,
       room: product.room,
       imageUrl: product.imageUrl ?? '',
       description: product.description,
@@ -382,7 +379,7 @@ export function AdminPanel({
         inStock: form.inStock,
         availability: form.availability,
         dimensions: form.dimensions.trim() || 'Standard Studio Size',
-        weight: form.weight.trim() || '1.5 kg',
+        weight: editingProduct.weight || '',
         room: form.room.trim() || 'Living Room',
         imageUrl: form.imageUrl.trim() || undefined,
         description: form.description.trim(),
@@ -415,7 +412,7 @@ export function AdminPanel({
         inStock: form.inStock,
         availability: form.availability,
         dimensions: form.dimensions.trim() || 'Standard Studio Size',
-        weight: form.weight.trim() || '1.5 kg',
+        weight: '',
         room: form.room.trim() || 'Living Room',
         imageUrl: form.imageUrl.trim() || undefined,
         description: form.description.trim(),
@@ -1332,7 +1329,7 @@ export function AdminPanel({
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label htmlFor="prod-dim" className="block text-xs font-medium text-[#231E18] mb-1">
                           Dimensions
@@ -1343,19 +1340,6 @@ export function AdminPanel({
                           value={form.dimensions}
                           onChange={(e) => setForm((prev) => ({ ...prev, dimensions: e.target.value }))}
                           placeholder="24 cm Ø × 30 cm H"
-                          className="w-full px-3 py-2 min-h-[38px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="prod-weight" className="block text-xs font-medium text-[#231E18] mb-1">
-                          Weight
-                        </label>
-                        <input
-                          id="prod-weight"
-                          type="text"
-                          value={form.weight}
-                          onChange={(e) => setForm((prev) => ({ ...prev, weight: e.target.value }))}
-                          placeholder="2.8 kg"
                           className="w-full px-3 py-2 min-h-[38px] bg-[#FFFDF8] border border-[#DDD2BE] rounded-sm text-xs text-[#231E18] focus:outline-none focus:border-[#9E7835]"
                         />
                       </div>

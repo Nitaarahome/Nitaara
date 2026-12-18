@@ -86,17 +86,11 @@ export function ProductDetailModal({
               />
             </div>
 
-            <div className="mt-6 pt-5 border-t border-[#DDD2BE] grid grid-cols-3 gap-4 text-xs">
+            <div className="mt-6 pt-5 border-t border-[#DDD2BE] grid grid-cols-2 gap-4 text-xs">
               <div>
                 <span className="text-[#7C7062] block">Dimensions</span>
                 <span className="mt-1 font-medium text-[#231E18] tabular-nums block">
                   {product.dimensions}
-                </span>
-              </div>
-              <div>
-                <span className="text-[#7C7062] block">Weight</span>
-                <span className="mt-1 font-medium text-[#231E18] tabular-nums block">
-                  {product.weight}
                 </span>
               </div>
               <div>
