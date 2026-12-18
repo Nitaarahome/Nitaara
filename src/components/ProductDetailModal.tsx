@@ -78,7 +78,7 @@ export function ProductDetailModal({
         <div className="grid grid-cols-1 lg:grid-cols-12">
           {/* Left Sticky Gallery */}
           <div className="lg:col-span-7 bg-[#F4ECDC] p-6 md:p-10 flex flex-col justify-between">
-            <div className="aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#EFE6D6] border border-[#E5DCCB]">
+            <div className="aspect-[4/3] w-full overflow-hidden rounded-sm bg-[#FFFDF8] border border-[#E5DCCB] p-1.5">
               <ProductVisual
                 product={product}
                 selectedVariantId={selectedVariant.id}
@@ -129,7 +129,7 @@ export function ProductDetailModal({
                 </span>
                 {product.inStock ? (
                   <span className="text-xs font-medium text-[#2E5D46]">
-                    {product.availability} — Ships in 2 business days
+                    {product.availability}
                   </span>
                 ) : (
                   <span className="text-xs font-medium text-[#8A3B2E]">

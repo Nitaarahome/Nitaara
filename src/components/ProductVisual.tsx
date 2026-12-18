@@ -140,7 +140,7 @@ export function ProductVisual({
       alt={`${product.name} — ${product.material}`}
       referrerPolicy="no-referrer"
       onError={() => setImgError(true)}
-      className={`w-full h-full object-cover ${imgClassName}`}
+      className={`w-full h-full object-contain ${imgClassName}`}
     />
   );
 }
