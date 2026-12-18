@@ -205,3 +205,4 @@ export function CatalogSection({
     </section>
   );
 }
+

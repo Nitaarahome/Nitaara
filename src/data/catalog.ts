@@ -1,7 +1,6 @@
 export type ProductCategory = string;
 
 export const DEFAULT_CATEGORIES: ProductCategory[] = [
-  'Lighting',
   'Ceramics & Stone',
   'Objects & Textiles',
 ];
@@ -57,7 +56,7 @@ export const PRODUCTS: Product[] = [
     id: 'nt-solis-lamp',
     slug: 'solis-alabaster-dome-lamp',
     name: 'Solis Alabaster Dome Lamp',
-    category: 'Lighting',
+    category: 'Objects & Textiles',
     material: 'Spanish Alabaster & Brass',
     price: 4850,
     inStock: true,
@@ -177,7 +176,7 @@ export const PRODUCTS: Product[] = [
     id: 'nt-nocturne-sconce',
     slug: 'nocturne-pleated-brass-sconce',
     name: 'Nocturne Brass Wall Sconce',
-    category: 'Lighting',
+    category: 'Objects & Textiles',
     material: 'Spun Brass & Opal Glass',
     price: 3800,
     inStock: true,

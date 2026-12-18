@@ -1,9 +1,10 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AdminPanel } from './components/AdminPanel';
 import { CatalogSection, type CategoryFilter } from './components/CatalogSection';
 import { CartDrawer, type BagItem, type OrderReceipt } from './components/CartDrawer';
+import { CategoryShowcase } from './components/CategoryShowcase';
 import { ConnectSocial } from './components/ConnectSocial';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
@@ -232,6 +233,14 @@ export default function App() {
     }
   }, [upiSettings]);
 
+  const orderedCategories = useMemo(() => {
+    const visible = categories.filter((c) => c.trim().toLowerCase() !== 'lighting');
+    const isPaintedByMe = (c: string) => c.trim().toLowerCase() === 'painted by me';
+    const pinned = visible.filter(isPaintedByMe);
+    const rest = visible.filter((c) => !isPaintedByMe(c));
+    return [...pinned, ...rest];
+  }, [categories]);
+
   const bagCount = bagItems.reduce((sum, item) => sum + item.quantity, 0);
 
   const handleToggleSave = (productId: string) => {
@@ -452,9 +461,19 @@ export default function App() {
           onExplore={() => scrollToSection('collection')}
         />
 
+        <CategoryShowcase
+          categories={orderedCategories}
+          products={products}
+          activeCategory={activeCategory}
+          onSelectCategory={(cat) => {
+            setActiveCategory(cat);
+            scrollToSection('collection');
+          }}
+        />
+
         <CatalogSection
           products={products}
-          categories={categories}
+          categories={orderedCategories}
           currencySymbol={upiSettings.currencySymbol}
           activeCategory={activeCategory}
           onCategoryChange={setActiveCategory}
@@ -468,7 +487,7 @@ export default function App() {
       </main>
 
       <Footer
-        categories={categories}
+        categories={orderedCategories}
         instagramUrl={upiSettings.instagramUrl}
         onSelectCategory={(cat) => setActiveCategory(cat)}
         onOpenBag={() => setIsBagOpen(true)}
@@ -500,7 +519,7 @@ export default function App() {
       <AdminPanel
         isOpen={isAdminOpen}
         products={products}
-        categories={categories}
+        categories={orderedCategories}
         upiSettings={upiSettings}
         authReady={authReady}
         authUser={authUser}

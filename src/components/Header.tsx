@@ -56,7 +56,7 @@ export function Header({
           </div>
         </a>
 
-        {/* Zone 2: 5 concise single-line nav links */}
+        {/* Zone 2: 4 concise single-line nav links */}
         <nav
           aria-label="Primary navigation"
           className="hidden md:flex items-center gap-7 text-sm font-medium text-[#5E5448]"
@@ -67,13 +67,6 @@ export function Header({
             className="hover:text-[#231E18] hover:underline underline-offset-4 decoration-[#9E7835] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9E7835]"
           >
             Collection
-          </button>
-          <button
-            type="button"
-            onClick={() => handleCategoryNav('Lighting')}
-            className="hover:text-[#231E18] hover:underline underline-offset-4 decoration-[#9E7835] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9E7835]"
-          >
-            Lighting
           </button>
           <button
             type="button"
@@ -136,13 +129,6 @@ export function Header({
             className="text-left py-2.5 text-sm font-medium text-[#231E18] hover:text-[#9E7835]"
           >
             Collection
-          </button>
-          <button
-            type="button"
-            onClick={() => handleCategoryNav('Lighting')}
-            className="text-left py-2.5 text-sm font-medium text-[#231E18] hover:text-[#9E7835]"
-          >
-            Lighting
           </button>
           <button
             type="button"
